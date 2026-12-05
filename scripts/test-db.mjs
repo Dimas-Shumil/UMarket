@@ -1,0 +1,10 @@
+import { spawnSync } from 'node:child_process';
+import { loadEnv } from '../config/env.js';
+
+process.env.NODE_ENV = 'test';
+try { loadEnv(); }
+catch (error) { console.error(error.message); process.exit(1); }
+const result = spawnSync(process.execPath, ['--test', 'tests/database.test.mjs'], {
+  env: { ...process.env, JM_TEST_DB: '1' }, stdio: 'inherit',
+});
+process.exitCode = result.status ?? 1;

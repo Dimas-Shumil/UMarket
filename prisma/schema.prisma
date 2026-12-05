@@ -1,0 +1,19 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../generated/prisma"
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Infrastructure only; business entities are introduced in stage 05.
+model InfrastructureMarker {
+  key       String   @id @db.VarChar(64)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("infrastructure_markers")
+}

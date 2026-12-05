@@ -1,0 +1,62 @@
+import http from 'node:http';
+import { loadEnv } from './config/env.js';
+import { createLogger, safeErrorType } from './lib/logger.js';
+import { createApp } from './app.js';
+
+let server, database, logger, startup;
+let stopping = false;
+
+async function shutdown(reason, exitCode = 0) {
+  if (stopping) return;
+  stopping = true;
+  logger?.info({ reason }, 'Shutdown started');
+  const timer = setTimeout(() => { server?.closeAllConnections(); process.exit(1); }, 10_000);
+  try {
+    await startup?.catch(() => { exitCode = 1; });
+    if (server?.listening) await new Promise((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+      server.closeIdleConnections();
+    });
+    await database?.disconnect();
+    logger?.info({ reason }, 'Shutdown completed');
+  } catch { exitCode = 1; logger?.error('Shutdown failed'); }
+  finally { clearTimeout(timer); process.exitCode = exitCode; }
+}
+
+async function start() {
+  const env = loadEnv();
+  logger = createLogger(env);
+  const { createDatabase } = await import('./lib/prisma.js');
+  if (stopping) return;
+  database = createDatabase(env);
+  await database.connect();
+  if (stopping) return;
+  server = http.createServer(createApp({ env, logger, probe: database.probe }));
+  server.requestTimeout = 30_000;
+  server.headersTimeout = 15_000;
+  server.keepAliveTimeout = 5_000;
+  server.maxHeadersCount = 100;
+  server.maxRequestsPerSocket = 1000;
+  await new Promise((resolve, reject) => {
+    const onError = (error) => reject(error);
+    server.once('error', onError);
+    server.listen(env.PORT, env.HOST, () => {
+      server.off('error', onError);
+      server.on('error', () => void shutdown('HTTP_ERROR', 1));
+      resolve();
+    });
+  });
+  logger.info({ port: env.PORT }, 'Server started');
+}
+
+process.once('SIGINT', () => void shutdown('SIGINT'));
+process.once('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('unhandledRejection', () => void shutdown('UNHANDLED_REJECTION', 1));
+process.on('uncaughtException', () => void shutdown('UNCAUGHT_EXCEPTION', 1));
+startup = start();
+try { await startup; }
+catch (error) {
+  if (logger) logger.fatal({ errorType: safeErrorType(error) }, 'Startup failed: check database, Prisma Client and port');
+  else console.error('Ошибка конфигурации:', error.message);
+  await shutdown('STARTUP_ERROR', 1);
+}
