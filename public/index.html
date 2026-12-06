@@ -7,6 +7,7 @@
   <meta name="theme-color" content="#35391f">
   <title>Ювелирный Маркет</title>
   <link rel="stylesheet" href="/site/css/main.min.css">
+  <link rel="stylesheet" href="/site/css/cart.min.css">
   <script type="module" src="/site/js/main.js"></script>
 </head>
 <body id="top">
@@ -39,9 +40,9 @@
     </nav>
     <div class="store-header__actions">
         <button type="button" data-dialog="search" aria-haspopup="dialog" aria-label="Поиск"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#search"></use></svg></button>
-        <button type="button" data-topic="favorites" aria-haspopup="dialog" aria-label="Избранное"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#heart"></use></svg></button>
+        <a aria-label="Избранное" href="/favorites" data-shopping-nav="favorites"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#heart"></use></svg><span class="shopping-count" aria-hidden="true" hidden></span></a>
         <button type="button" data-topic="account" aria-haspopup="dialog" aria-label="Личный кабинет"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#user"></use></svg></button>
-        <button type="button" data-topic="cart" aria-haspopup="dialog" aria-label="Корзина"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#bag"></use></svg></button>
+        <a aria-label="Корзина" href="/cart" data-shopping-nav="cart"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#bag"></use></svg><span class="shopping-count" aria-hidden="true" hidden></span></a>
     </div>
     <div class="store-header__compact">
         <button type="button" data-dialog="search" aria-haspopup="dialog" aria-label="Поиск"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#search"></use></svg></button>
@@ -287,8 +288,8 @@
   <nav class="mobile-navigation" aria-label="Быстрая навигация">
         <a href="#top" aria-label="Главная" aria-current="page"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#home"></use></svg><span>Главная</span></a>
         <a href="/catalog" aria-label="Каталог"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#grid"></use></svg><span>Каталог</span></a>
-        <button type="button" data-topic="favorites" aria-haspopup="dialog" aria-label="Избранное"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#heart"></use></svg><span>Избранное</span></button>
-        <button type="button" data-topic="cart" aria-haspopup="dialog" aria-label="Корзина"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#bag"></use></svg><span>Корзина</span></button>
+        <a aria-label="Избранное" href="/favorites" data-shopping-nav="favorites"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#heart"></use></svg><span>Избранное</span><span class="shopping-count" aria-hidden="true" hidden></span></a>
+        <a aria-label="Корзина" href="/cart" data-shopping-nav="cart"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#bag"></use></svg><span>Корзина</span><span class="shopping-count" aria-hidden="true" hidden></span></a>
         <button type="button" data-topic="account" aria-haspopup="dialog" aria-label="Личный кабинет"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#user"></use></svg><span>Кабинет</span></button>
   </nav>
 
@@ -296,7 +297,7 @@
     <div class="dialog__header">
       <h2 class="visually-hidden" id="menu-title">Меню</h2>
       <a class="wordmark" href="#top"><span>Ювелирный</span><span>Маркет</span></a>
-      <button class="icon-button menu-sheet__cart" type="button" data-topic="cart" aria-label="Корзина" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="/site/icons/home.svg#bag"></use></svg></button>
+      <a class="icon-button menu-sheet__cart" aria-label="Корзина" href="/cart" data-shopping-nav="cart"><svg class="icon" aria-hidden="true"><use href="/site/icons/home.svg#bag"></use></svg><span class="shopping-count" aria-hidden="true" hidden></span></a>
       <form method="dialog"><button class="icon-button" aria-label="Закрыть"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#x"></use></svg></button></form>
     </div>
     <nav class="dialog__links" aria-label="Разделы магазина">

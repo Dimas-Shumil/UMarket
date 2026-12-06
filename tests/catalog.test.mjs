@@ -17,6 +17,7 @@ test('development catalog routes and product status',async t=>{
   for(const path of ['/catalog','/collections','/exclusive','/history','/gifts','/catalog?category=rings&min=30000']){
     const r=await request(path);assert.equal(r.status,200,path);assert.match(await r.text(),/data-products/);
   }
+  for(const path of ['/favorites','/cart']){const r=await request(path);assert.equal(r.status,200,path);assert.match(await r.text(),/data-shopping-page/);}
   const r=await request('/api/catalog');assert.equal(r.status,200);assert.equal(r.headers.get('cache-control'),'no-store');const data=await r.json();assert.equal(data.demo,true);assert.equal(data.products.length,previewProducts.length);
   for(const p of data.products){const r=await request('/api/catalog/'+p.slug);assert.equal(r.status,200);assert.equal((await r.json()).product.sku,p.sku);}
   const p=await request('/product/honey-ring');assert.equal(p.status,200);assert.match(await p.text(),/data-product-status/);

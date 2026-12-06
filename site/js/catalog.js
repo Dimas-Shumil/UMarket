@@ -1,3 +1,4 @@
+import {productCard} from './product-card.js';
 import {categories,collections,routeCollections,selectProducts,money,catalogTabKey,catalogTabDestination} from './catalog-model.js';
 const $=s=>document.querySelector(s),create=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
 const form=$('#catalog-filters'),grid=$('[data-products]'),status=$('[data-catalog-status]'),desktopHost=$('[data-filter-host]'),mobileHost=$('[data-mobile-filter-host]'),dialog=$('#catalog-filter-dialog');
@@ -44,31 +45,6 @@ function read(){const p=new URLSearchParams(location.search);for(const el of for
 function apply(){const params=new URLSearchParams(location.search);for(const el of form.elements){if(!el.name)continue;const value=String(el.value||'').trim();if(value)params.set(el.name,value);else params.delete(el.name);}history.replaceState({...history.state,catalogScroll:window.scrollY},'',location.pathname+(params.size?'?'+params:''));render(true);}
 function restore(animate=false){read();syncTabs();render(animate);}
 function reset(){for(const key of Object.keys(labels)) new URLSearchParams(location.search).delete(key); form.reset(); const p=new URLSearchParams(location.search); for(const key of Object.keys(labels)) p.delete(key); history.replaceState(null,'',location.pathname+(p.size?'?'+p:'')); restore(true);}
-function card(product){
-  const article=create('article','shop-card');
-  const a=create('a','shop-card-link');
-  const ret=location.pathname+location.search;
-  a.href='/product/'+encodeURIComponent(product.slug)+'?from='+encodeURIComponent(ret);
-  const visual=create('div','shop-card-image');
-  const frames=product.cardPhotos?.length?product.cardPhotos:product.photos;
-  const img=create('img');
-  img.src=frames[0]; img.alt=product.name; img.loading='lazy'; img.decoding='async';
-  visual.append(img);
-  if(frames[1]){
-    const second=create('img','shop-card-alt');
-    second.src=frames[1]; second.alt=''; second.loading='lazy'; second.decoding='async';
-    visual.append(second);
-    visual.classList.add('has-alt');
-  }
-  a.append(visual,create('h2','shop-card-name',product.name),create('p','shop-card-price',product.price==null?'Цена уточняется':money(product.price)));
-  if(product.condition==='used') a.append(create('p','shop-card-condition','Бывшее в употреблении'));
-  const heart=create('button','shop-heart');
-  heart.type='button'; heart.dataset.topic='favorites'; heart.setAttribute('aria-label','Добавить в избранное'); heart.setAttribute('aria-haspopup','dialog');
-  const icon=document.createElementNS('http://www.w3.org/2000/svg','svg'); icon.setAttribute('class','icon'); icon.setAttribute('aria-hidden','true');
-  const use=document.createElementNS(icon.namespaceURI,'use'); use.setAttribute('href','/site/icons/home.svg#heart'); icon.append(use); heart.append(icon);
-  article.append(a,heart);
-  return article;
-}
 function render(animate=false){
   if(!loaded) return;
   window.clearTimeout(render._timer);
@@ -79,7 +55,7 @@ function render(animate=false){
   const title=categories[p.get('category')]||collections[group]||(location.pathname==='/collections'?'Коллекции':'Каталог украшений');
   document.title=title+' — Ювелирный Маркет';
   for(const el of [$('[data-count]'),$('[data-count-mobile]')]) el.textContent=result.length+' изделий';
-  grid.replaceChildren(...result.map(card));
+  grid.replaceChildren(...result.map(p=>productCard(p)));
   syncTabs();
   grid.classList.toggle('is-compact',p.get('view')==='compact');
   for(const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed',String(b.dataset.view===(p.get('view')==='compact'?'compact':'large')));

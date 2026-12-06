@@ -1,8 +1,13 @@
+import {actionButton} from './button-motion.js';
+import {bindFavorite,bindCart} from './shopping-ui.js';
+import {productCard} from './product-card.js';
 import {categories,money,safeCatalogReturn} from './catalog-model.js';
 const $=s=>document.querySelector(s), root=$('[data-product]'),status=$('[data-product-status]');
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
 const back=$('[data-product-back]');
 back.href=safeCatalogReturn(new URLSearchParams(location.search).get('from'));
+if(back.pathname==='/favorites') back.textContent='Назад в избранное';
+if(back.pathname==='/cart') back.textContent='Назад в корзину';
 back.addEventListener('click',e=>{
   if(document.referrer===new URL(back.href, location.origin).href && history.length>1){
     e.preventDefault();
@@ -10,62 +15,8 @@ back.addEventListener('click',e=>{
     setTimeout(()=>history.back(),matchMedia('(prefers-reduced-motion: reduce)').matches?0:170);
   }
 });
-// Keep the two text colours aligned with the moving fill, even halfway through the wipe.
-function actionButton(label, solid) {
-  const button=el('button','button product-action'+(solid?' product-action--solid':''));
-  button.type='button';
-  const text=el('span','product-action__label',label);
-  const fill=el('span','product-action__fill',label);
-  fill.setAttribute('aria-hidden','true');
-  button.append(text,fill);
-  const left='inset(0 100% 0 0)', full='inset(0 0 0 0)', right='inset(0 0 0 100%)';
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  let hovered=false, shown=solid, animation=null;
-  fill.style.clipPath=solid?full:left;
-  function update() {
-    const active=hovered||button.matches(':focus-visible');
-    const next=solid?!active:active;
-    if(next===shown) return;
-    const start=animation?getComputedStyle(fill).clipPath:(next?left:full);
-    animation?.cancel();
-    animation=null;
-    shown=next;
-    const end=next?full:right;
-    fill.style.clipPath=end;
-    if(reduced.matches||!fill.animate) return;
-    const run=fill.animate([{clipPath:start},{clipPath:end}],{
-      duration:340,easing:'cubic-bezier(.45,0,.2,1)'
-    });
-    animation=run;
-    run.onfinish=()=>{if(animation===run) animation=null;};
-  }
-  button.addEventListener('pointerenter',event=>{if(event.pointerType!=='touch'){hovered=true;update();}});
-  button.addEventListener('pointerleave',()=>{hovered=false;update();});
-  button.addEventListener('focus',update);
-  button.addEventListener('blur',update);
-  return button;
-}
 function section(title,content,open=false){const d=el('details','product-detail');d.open=open;d.append(el('summary','',title),content);return d;}
 function facts(entries){const dl=el('dl','product-facts');for(const [k,v] of entries){if(v==null||v==='')continue;dl.append(el('dt','',k),el('dd','',v));}return dl;}
-function productCard(product){
-  const article=el('article','shop-card');
-  const a=el('a','shop-card-link');
-  a.href='/product/'+encodeURIComponent(product.slug)+'?from='+encodeURIComponent(location.pathname+location.search);
-  const image=el('div','shop-card-image');
-  const frame=(product.cardPhotos?.[0]||product.photos?.[0]);
-  const img=el('img');
-  img.src=frame; img.alt=product.name; img.loading='lazy'; img.decoding='async';
-  image.append(img);
-  const hover=(product.cardPhotos?.[1]||product.photos?.[1]);
-  if(hover){
-    const alt=el('img','shop-card-alt');
-    alt.src=hover; alt.alt=''; alt.loading='lazy'; alt.decoding='async';
-    image.append(alt); image.classList.add('has-alt');
-  }
-  a.append(image,el('h3','shop-card-name',product.name),el('p','shop-card-price',product.price==null?'Цена уточняется':money(product.price)));
-  article.append(a);
-  return article;
-}
 function renderRelated(current, catalog){
   const host=$('[data-related]'), grid=$('[data-related-grid]');
   if(!host || !grid || !catalog?.length) return;
@@ -73,7 +24,7 @@ function renderRelated(current, catalog){
     .filter(item=>item.slug!==current.slug && (item.category===current.category || item.collections?.some(value=>current.collections?.includes(value))))
     .slice(0,4);
   if(!related.length) return;
-  grid.replaceChildren(...related.map(productCard));
+  grid.replaceChildren(...related.map(p=>productCard(p)));
   host.hidden=false;
 }
 function render(product,branches,demo){
@@ -111,11 +62,13 @@ function render(product,branches,demo){
   info.append(cat,el('h1','',product.name),el('p','product-sku','Артикул: '+product.sku),el('p','product-price',product.price==null?'Цена уточняется':money(product.price)));
   if(product.condition==='used') info.append(el('p','product-used','Бывшее в употреблении'));
   const actions=el('div','product-actions');
-  actions.append(actionButton('В корзину',false),actionButton('Записаться на примерку',true));
+  const buy=actionButton('В корзину',false); bindCart(buy,product);
+  const fitting=actionButton('Записаться на примерку',true); fitting.disabled=true;
+  actions.append(buy,fitting);
   const favorite=el('button','product-favorite','В избранное');
-  favorite.type='button'; favorite.dataset.topic='favorites'; favorite.setAttribute('aria-haspopup','dialog');
+  favorite.type='button'; bindFavorite(favorite,product,true);
   actions.append(favorite);
-  info.append(actions,el('p','product-note','Покупка и запись на примерку пока недоступны.'));
+  info.append(actions,el('p','product-note','Корзина демонстрационная. Покупка, резервирование и запись на примерку пока недоступны.'));
   info.append(section('Характеристики',facts([
     ['Металл',product.metal],['Цвет',product.color],['Проба',product.fineness],['Размер',product.size],['Вес',product.weight==null?null:product.weight+' г'],['Вставки',product.stones],['Состояние',product.condition==='used'?'Бывшее в употреблении':'Новое'],['Производитель',product.manufacturer],['Огранка',product.cut],
   ]),true));

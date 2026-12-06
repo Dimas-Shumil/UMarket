@@ -24,7 +24,7 @@ export function selectProducts(products, params, pathname='/catalog') {
 }
 export function safeCatalogReturn(value) {
   if(!value) return '/catalog';
-  try {const url=new URL(value,'https://local.invalid'); if(url.origin==='https://local.invalid'&&['/catalog','/collections','/exclusive','/history','/gifts'].includes(url.pathname)) return url.pathname+url.search;}catch{}
+  try {const url=new URL(value,'https://local.invalid'); if(url.origin==='https://local.invalid'&&['/catalog','/collections','/exclusive','/history','/gifts','/favorites','/cart'].includes(url.pathname)) return url.pathname+url.search;}catch{}
   return '/catalog';
 }
 

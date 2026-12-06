@@ -1,3 +1,4 @@
+import {initShoppingUI} from './shopping-ui.js';
 import { initHero } from './hero.js';
 
 const header = document.querySelector('[data-header]');
@@ -200,11 +201,14 @@ const mobileNav = document.querySelector('.mobile-navigation');
 const mobileHome = mobileNav.querySelector('a[aria-label="Главная"]');
 const mobileCatalog = mobileNav.querySelector('a[aria-label="Каталог"]');
 function updateMobileNavigation() {
+  const inShopping = ['/favorites','/cart'].includes(location.pathname);
   const inCatalog = location.pathname !== '/' && location.pathname !== '/index.html' || location.hash === '#catalog' || location.hash.startsWith('#category-');
-  (inCatalog ? mobileHome : mobileCatalog).removeAttribute('aria-current');
-  (inCatalog ? mobileCatalog : mobileHome).setAttribute('aria-current', 'page');
+  mobileHome.removeAttribute('aria-current'); mobileCatalog.removeAttribute('aria-current');
+  if(!inShopping) (inCatalog ? mobileCatalog : mobileHome).setAttribute('aria-current','page');
 }
 window.addEventListener('hashchange', updateMobileNavigation);
+window.addEventListener('popstate', updateMobileNavigation);
+window.addEventListener('shopping:navigate', updateMobileNavigation);
 updateMobileNavigation();
 const hero = document.querySelector('[data-hero]');
 const gallery = document.querySelector('[data-gallery]');
@@ -312,3 +316,5 @@ function bindAnimatedDetails(details) {
 }
 
 document.querySelectorAll('.shop-filter, .product-detail').forEach(bindAnimatedDetails);
+
+initShoppingUI();
