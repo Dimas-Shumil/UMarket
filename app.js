@@ -53,6 +53,9 @@ export function createApp({ env, probe, logger = createLogger(env), rateLimitOpt
   app.get(['/catalog', '/collections', '/exclusive', '/history', '/gifts'], (_req, res) => res.sendFile(local('./public/catalog.html')));
   app.get('/favorites', (_req, res) => res.sendFile(local('./public/favorites.html')));
   app.get('/checkout', (_req, res) => res.set('Cache-Control', 'no-store').sendFile(local('./public/checkout.html')));
+  // Stage 04.3: read-only shell; no sessions, persistence or auth endpoints.
+  app.get(['/account', '/account/orders', '/account/orders/:id', '/account/collection', '/account/collection/:id', '/account/fittings', '/account/profile', '/account/addresses', '/account/documents', '/account/notifications', '/account/settings'], (_req, res) => res.set('Cache-Control', 'no-store').sendFile(local('./public/account/index.html')));
+  app.get(['/login', '/register', '/forgot-password', '/reset-password', '/verify-contact'], (_req, res) => res.set('Cache-Control', 'no-store').sendFile(local('./public/login.html')));
   app.get('/cart', (_req, res) => res.sendFile(local('./public/cart.html')));
   app.get('/product/:slug', (req, res) => {
     const exists = catalogPreview(env).products.some(p => p.slug === req.params.slug);

@@ -48,7 +48,6 @@ const topics = {
   exclusive: ['Эксклюзив', 'Пять украшений можно рассмотреть на третьем слайде. Карточки появятся после подключения каталога.'],
   gifts: ['Подарки', 'Подарочные подборки появятся вместе с каталогом.'],
   favorites: ['Избранное', 'Сохранение украшений будет доступно на этапе покупательских интерфейсов.'],
-  account: ['Личный кабинет', 'Вход в личный кабинет появится на следующей очереди разработки.'],
   cart: ['Корзина', 'Добавление украшений в корзину пока недоступно.'],
   installments: ['Рассрочка', 'Условия рассрочки будут опубликованы после согласования.'],
   exchange: ['Скупка и обмен', 'Информация об условиях скупки и обмена готовится.'],
@@ -204,7 +203,11 @@ function updateMobileNavigation() {
   const inShopping = ['/favorites','/cart','/checkout'].includes(location.pathname);
   const inCatalog = location.pathname !== '/' && location.pathname !== '/index.html' || location.hash === '#catalog' || location.hash.startsWith('#category-');
   mobileHome.removeAttribute('aria-current'); mobileCatalog.removeAttribute('aria-current');
-  if(!inShopping) (inCatalog ? mobileCatalog : mobileHome).setAttribute('aria-current','page');
+  const accountLink = mobileNav.querySelector('[data-account-nav]');
+  const inAccount = /^\/account(?:\/|$)/.test(location.pathname) || ['/login','/register','/forgot-password','/reset-password','/verify-contact'].includes(location.pathname);
+  accountLink?.removeAttribute('aria-current');
+  if(inAccount) accountLink?.setAttribute('aria-current','page');
+  else if(!inShopping) (inCatalog ? mobileCatalog : mobileHome).setAttribute('aria-current','page');
 }
 window.addEventListener('hashchange', updateMobileNavigation);
 window.addEventListener('popstate', updateMobileNavigation);
@@ -257,7 +260,7 @@ function smoothNavigate(url, action) {
 document.addEventListener('click', (event) => {
   const link = event.target.closest('a[href]');
   if (!shouldSmoothLink(link, event)) return;
-  if (link.closest('dialog')) return;
+  if (link.closest('dialog') || link.hasAttribute('data-account-route')) return;
   event.preventDefault();
   smoothNavigate(link.href);
 });
