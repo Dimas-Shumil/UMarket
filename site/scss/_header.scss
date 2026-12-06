@@ -1,0 +1,108 @@
+.store-header {
+  position: fixed;
+  z-index: 5;
+  top: var(--header-top);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: clamp(12px, 1.65vw, 30px);
+  width: min(100% - var(--gutter) * 2, 1680px);
+  min-height: var(--header-size);
+  padding: 6px var(--header-inset);
+  color: var(--milk);
+  border: 1px solid rgba(232, 217, 202, .32);
+  border-radius: 40px;
+  background: rgba(37, 39, 21, .77);
+  backdrop-filter: blur(16px);
+  transition: transform .36s ease;
+}
+.store-header.is-away:not(:has(:focus-visible)) { transform: translate(-50%, calc(-100% - var(--header-top) - 6px)); }
+.wordmark {
+  display: inline-flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  width: fit-content;
+  font: 400 clamp(1.05rem, 1.45vw, 1.5rem)/.92 var(--heading);
+  letter-spacing: .035em;
+  text-transform: uppercase;
+}
+.store-header__nav, .store-header__trade, .store-header__actions, .store-header__compact {
+  display: flex;
+  align-items: center;
+}
+.store-header__nav, .store-header__trade {
+  gap: clamp(12px, 1.75vw, 32px);
+  font-size: clamp(.76rem, 1.05vw, .96rem);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.store-header__nav { padding-inline-start: clamp(14px, 2vw, 38px); border-inline-start: 1px solid #e8d9ca55; }
+.store-header__trade { padding-inline: clamp(14px, 1.45vw, 27px); border-inline: 1px solid #e8d9ca55; }
+.store-header__trade :is(a, button), .catalog-menu summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.store-header__nav button, .store-header__nav > a, .store-header__trade :is(a, button), .catalog-menu summary {
+  min-height: 32px;
+  transition: color .2s ease;
+}
+.store-header__nav > a { display: flex; align-items: center; }
+.store-header__nav button:hover, .store-header__nav > a:hover, .store-header__trade :is(a, button):hover,
+.catalog-menu summary:hover, .store-header__actions button:hover, .store-header__compact button:hover { color: #e5c998; }
+.store-header__trade .icon { color: #e5c998; }
+.store-header__actions, .store-header__compact { gap: clamp(0px, .7vw, 13px); }
+.store-header__actions button, .store-header__compact button { display: grid; place-items: center; width: 42px; height: 44px; }
+.store-header__compact { display: none; }
+.catalog-menu { position: relative; }
+.catalog-menu summary { list-style: none; cursor: pointer; }
+.catalog-menu summary::-webkit-details-marker { display: none; }
+.catalog-menu summary .icon { width: 15px; height: 15px; transition: transform .25s ease; }
+.catalog-menu[open] summary .icon { transform: rotate(180deg); }
+.catalog-menu__panel {
+  position: absolute;
+  top: calc(100% + 15px);
+  left: -12px;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  width: max-content;
+  min-width: 260px;
+  gap: 3px 8px;
+  padding: 12px;
+  color: var(--ink);
+  background: var(--milk);
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius);
+  box-shadow: 0 6px 24px #1213071f;
+  animation: menu-open .22s ease both;
+}
+.catalog-menu__panel a { display: flex; min-height: 38px; align-items: center; padding-inline: 10px; border-radius: 6px; }
+.catalog-menu__panel a:hover { background: var(--beige); }
+.catalog-menu__panel .catalog-menu__all {
+  grid-column: 1 / -1;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  margin-top: 3px;
+  padding-top: 4px;
+}
+.catalog-menu__all .icon { width: 17px; height: 17px; }
+@keyframes menu-open {
+  from { opacity: 0; transform: translateY(-5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 1140px) {
+  .store-header__nav, .store-header__trade { display: none; }
+  .store-header__actions { margin-left: auto; }
+  .store-header__actions [data-dialog="search"] { display: none; }
+  .store-header__compact { display: flex; }
+}
+@media (max-width: 700px) {
+  .store-header { padding: 3px var(--header-inset); }
+  .store-header__actions { display: none; }
+  .store-header__compact .icon { width: 21px; height: 21px; }
+}

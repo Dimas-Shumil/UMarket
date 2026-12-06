@@ -1,0 +1,24 @@
+:root {
+  --olive: #35391f;
+  --button-olive: #565643;
+  --olive-muted: #626746;
+  --milk: #f8f4ee;
+  --beige: #e8d9ca;
+  --champagne: #c9ad7c;
+  --ink: #242420;
+  --ink-muted: #5d594d;
+  --line: #ded3c4;
+  --heading: var(--sans);
+  --sans: Manrope, system-ui, sans-serif;
+  --gutter: clamp(32px, 3.35vw, 72px);
+  --content-edge: calc(max(var(--gutter), (100% - 1680px) / 2) + var(--header-inset) + 1px);
+  --header-inset: clamp(15px, 2.5vw, 43px);
+  --card-radius: 12px;
+  --header-top: clamp(16px, 1.65vw, 32px);
+  --header-size: 64px;
+  color-scheme: light;
+}
+@media (max-width: 700px) {
+  :root { --gutter: 16px; --header-top: 12px; --header-size: 54px; --header-inset: 17px; }
+}
+

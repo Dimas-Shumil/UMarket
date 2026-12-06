@@ -43,17 +43,28 @@ test('stalled probe is bounded and shared among concurrent callers', async (t) =
   assert.equal((await request('/api/health')).status, 200);
 });
 
-test('technical HTML, compiled CSS and client JS are served', async (t) => {
+test('storefront HTML and its public assets are served', async (t) => {
   const request = await serve(t);
   for (const [path, type, content] of [
-    ['/', /text\/html/, /Ювелирный Маркет/],
+    ['/', /text\/html/, /Символы<br>утончённости/],
     ['/site/css/main.min.css', /text\/css/, /body/],
-    ['/site/js/main.js', /javascript/, /api\/health/],
+    ['/site/js/main.js', /javascript/, /initHero/],
+    ['/site/js/hero.js', /javascript/, /initShowcase/],
+    ['/site/icons/home.svg', /image\/svg\+xml/, /<symbol/],
   ]) {
     const response = await request(path);
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type'), type);
     assert.match(await response.text(), content);
+  }
+  for (const [path, type] of [
+    ['/site/images/hero/new-960.webp', 'image/webp'],
+    ['/site/fonts/manrope-cyrillic.woff2', 'font/woff2'],
+  ]) {
+    const response = await request(path);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), type);
+    assert.ok((await response.arrayBuffer()).byteLength > 1000);
   }
 });
 

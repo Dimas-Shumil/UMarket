@@ -1,4 +1,5 @@
 import express from 'express';
+import { catalogPreview } from './services/catalog-preview.service.js';
 import pinoHttp from 'pino-http';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -36,10 +37,24 @@ export function createApp({ env, probe, logger = createLogger(env), rateLimitOpt
   app.use('/api', express.urlencoded({ extended: false, limit: '256kb', parameterLimit: 100 }));
   // Only wired routes are served; placeholders and private directories stay inaccessible.
   if (apiRouter) app.use('/api', apiRouter);
+  app.get('/api/catalog', (_req, res) => res.set('Cache-Control', 'no-store').json(catalogPreview(env)));
+  app.get('/api/catalog/:slug', (req, res) => {
+    const data = catalogPreview(env);
+    const product = data.products.find(p => p.slug === req.params.slug);
+    return res.set('Cache-Control', 'no-store').status(product ? 200 : 404).json({demo:data.demo, product:product ?? null, branches:data.branches});
+  });
   const staticOptions = { dotfiles: 'deny', index: false, redirect: false };
   app.use('/site/css', express.static(local('./site/css/'), staticOptions));
   app.use('/site/js', express.static(local('./site/js/'), staticOptions));
+  app.use('/site/images', express.static(local('./site/images/'), staticOptions));
+  app.use('/site/fonts', express.static(local('./site/fonts/'), staticOptions));
+  app.use('/site/icons', express.static(local('./site/icons/'), staticOptions));
   app.get(['/', '/index.html'], (_req, res) => res.sendFile(local('./public/index.html')));
+  app.get(['/catalog', '/collections', '/exclusive', '/history', '/gifts'], (_req, res) => res.sendFile(local('./public/catalog.html')));
+  app.get('/product/:slug', (req, res) => {
+    const exists = catalogPreview(env).products.some(p => p.slug === req.params.slug);
+    res.status(exists ? 200 : 404).sendFile(local('./public/product.html'));
+  });
   app.use(notFoundHandler);
   app.use(createErrorHandler(logger));
   return app;

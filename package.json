@@ -23,7 +23,7 @@
     "scss:watch": "sass --watch --no-source-map --style=compressed site/scss/main.scss:site/css/main.min.css",
     "css:watch": "npm run scss:watch",
     "check": "node scripts/check.mjs",
-    "test": "node --test tests/health-handler.test.mjs tests/health.test.mjs tests/core.test.mjs tests/database.test.mjs",
+    "test": "node --test tests/health-handler.test.mjs tests/health.test.mjs tests/core.test.mjs tests/database.test.mjs tests/catalog.test.mjs",
     "test:db": "node scripts/test-db.mjs",
     "security:audit": "npm audit",
     "pretest": "npm run scss",

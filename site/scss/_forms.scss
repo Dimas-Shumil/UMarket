@@ -1,0 +1,130 @@
+.dialog {
+  width: min(100% - 32px, 480px);
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(18px, 4vw, 29px);
+  border: 1px solid #d5c7b5;
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--milk);
+}
+.dialog::backdrop { background: #1d1e12a6; backdrop-filter: blur(3px); }
+.dialog__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 15px;
+}
+.dialog__header h2 { font-size: clamp(1.95rem, 5vw, 2.85rem); }
+.dialog__header .icon-button { flex: none; }
+.dialog__links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
+.dialog__links a, .dialog__links button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  text-align: left;
+}
+.dialog__links a:hover, .dialog__links button:hover { background: var(--beige); }
+.dialog__links .icon { width: 19px; height: 19px; color: #806737; }
+.dialog__form { display: grid; gap: 10px; }
+.dialog label { display: grid; gap: 4px; font-size: .9rem; font-weight: 700; }
+.dialog fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.dialog legend { font-weight: 700; }
+.dialog__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.dialog input, .dialog select, .dialog textarea {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid #aa9b85;
+  border-radius: 6px;
+  color: var(--ink);
+  background: #fffaf3;
+  font-size: 1rem;
+  font-weight: 500;
+}
+.dialog textarea { resize: vertical; }
+.dialog__note { font-size: .875rem; color: var(--ink-muted); }
+.dialog__status { font-size: .9rem; }
+.dialog__image { margin-bottom: 12px; overflow: hidden; border-radius: 8px; }
+.dialog__image img { width: 100%; }
+.dialog [data-search-empty] { margin-top: 12px; }
+
+.dialog {
+  --dialog-offset: 10px;
+  opacity: 0;
+  transform: translateY(var(--dialog-offset));
+  transition: opacity .27s ease, transform .32s ease, display .32s allow-discrete, overlay .32s allow-discrete;
+}
+.dialog[open] { opacity: 1; transform: translateY(0); }
+.dialog::backdrop {
+  opacity: 0;
+  transition: opacity .27s ease, display .32s allow-discrete, overlay .32s allow-discrete;
+}
+.dialog[open]::backdrop { opacity: 1; }
+@starting-style {
+  .dialog[open] { opacity: 0; transform: translateY(var(--dialog-offset)); }
+  .dialog[open]::backdrop { opacity: 0; }
+}
+#dialog-topic .text-link { transition: color .22s ease; }
+#dialog-topic .text-link:hover { color: #806737; }
+
+.menu-sheet {
+  --dialog-offset: -16px;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: max(14px, env(safe-area-inset-top)) max(20px, var(--gutter)) max(24px, env(safe-area-inset-bottom));
+  border: 0;
+  border-radius: 0;
+  background: #f5f1e8;
+}
+.menu-sheet[open] { display: flex; flex-direction: column; }
+.menu-sheet .dialog__header { align-items: center; margin-bottom: clamp(22px, 5vh, 50px); }
+.menu-sheet .wordmark { margin-right: auto; }
+.menu-sheet .icon-button { border-radius: 10px; transition: background-color .22s ease, color .22s ease; }
+.menu-sheet__cart { background: transparent; border-color: transparent; }
+.menu-sheet .dialog__links { grid-template-columns: 1fr; gap: 0; margin: 0; }
+.menu-sheet .dialog__links :is(a, button) {
+  padding: 5px 8px 5px 0;
+  font: 400 clamp(1.62rem, 6vw, 2.6rem)/1.15 var(--heading);
+  color: var(--olive);
+  transition: color .22s ease, padding-left .22s ease;
+}
+.menu-sheet .dialog__links :is(a, button):active { color: #806737; padding-left: 5px; }
+@media (hover: hover) {
+  .menu-sheet .dialog__links :is(a, button):hover { color: #806737; background: transparent; }
+}
+.menu-sheet__footer { margin-top: auto; padding-top: 24px; }
+.menu-sheet__footer .button { width: min(100%, 400px); border-radius: 999px; }
+
+@media (max-width: 700px) {
+  #dialog-topic {
+    --dialog-offset: 22px;
+    inset: auto 0 0;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 22px max(20px, var(--gutter)) max(22px, env(safe-area-inset-bottom));
+    border-radius: 20px 20px 0 0;
+    border-bottom: 0;
+  }
+}
+
+.dialog select {
+  appearance: none;
+  background-image: url('/site/icons/chevron-small.svg');
+  background-position: right 14px center;
+  background-repeat: no-repeat;
+  background-size: 14px 14px;
+  padding-right: 36px;
+}

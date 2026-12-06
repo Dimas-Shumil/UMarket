@@ -1,0 +1,45 @@
+.button {
+  display: inline-flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(12px, 2vw, 28px);
+  width: fit-content;
+  max-width: 100%;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 9px clamp(18px, 2.45vw, 36px);
+  font-size: .925rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  transition: background-color .25s ease, color .25s ease, border-color .25s ease;
+}
+.button .icon, .text-link .icon { width: 20px; height: 20px; }
+// Match the header's olive glass hue; use a stable, opaque surface on light pages.
+.button--hero { border-color: var(--milk); color: var(--milk); background: rgba(37, 39, 21, .77); }
+.button--solid { background: var(--button-olive); color: var(--milk); border-color: var(--button-olive); }
+.button--outline, .shop-outline { background: transparent; color: var(--button-olive); border-color: var(--button-olive); }
+.button--hero:is(:hover, :focus-visible, :active):not(:disabled),
+.button--solid:is(:hover, :focus-visible, :active):not(:disabled) {
+  background: var(--milk); color: var(--button-olive); border-color: var(--button-olive);
+}
+.button--hero:is(:hover, :focus-visible, :active):not(:disabled) { border-color: var(--milk); }
+.button--outline:is(:hover, :focus-visible, :active):not(:disabled),
+.shop-outline:is(:hover, :focus-visible, :active):not(:disabled) {
+  background: var(--button-olive); color: var(--milk); border-color: var(--button-olive);
+}
+.button:disabled, .shop-outline:disabled { background: #e8dfd0; color: #5d594d; border-color: #b6aa95; opacity: 1; cursor: not-allowed; }
+.text-link { display: inline-flex; gap: 9px; align-items: center; min-height: 44px; font-weight: 600; }
+.text-link:hover { text-decoration: underline; text-underline-offset: .25em; }
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--milk);
+}
+.icon-button:hover:not(:disabled) { color: var(--milk); background: var(--olive); }
+.icon-button:disabled { opacity: .43; }

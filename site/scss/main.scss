@@ -1,9 +1,12 @@
-body {
-  margin: 0;
-  padding: 2rem;
-  font: 1rem/1.5 system-ui, sans-serif;
-  color: #242420;
-  background: #fff;
-}
-main { max-width: 44rem; margin-inline: auto; }
-a { color: #254c83; }
+@use 'variables';
+@use 'base';
+@use 'accessibility';
+@use 'buttons';
+@use 'header';
+@use 'hero';
+@use 'cards';
+@use 'forms';
+@use 'footer';
+@use 'mobile-navigation';
+@use 'catalog';
+@use 'product';

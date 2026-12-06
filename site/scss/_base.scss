@@ -1,0 +1,42 @@
+@use 'fonts';
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--header-top) + var(--header-size) + 18px);
+}
+
+body {
+  margin: 0;
+  background: var(--milk);
+  color: var(--ink);
+  font: 400 1rem/1.55 var(--sans);
+}
+
+body:has(dialog[open]) { overflow: hidden; }
+
+[hidden] { display: none !important; }
+h1, h2, p { margin: 0; }
+h2 { font: 400 clamp(2rem, 3.5vw, 3.5rem)/.98 var(--heading); }
+ul { padding: 0; margin: 0; list-style: none; }
+a { color: inherit; text-decoration: none; }
+a, button, summary { touch-action: manipulation; }
+button, input, select, textarea { font: inherit; }
+button {
+  background: none;
+  border: 0;
+  color: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+button:disabled { cursor: default; }
+img { display: block; max-width: 100%; }
+.icon { pointer-events: none; display: block; flex: none; width: 24px; height: 24px; }
+.shell { width: calc(100% - 2 * var(--content-edge)); margin-inline: auto; }
+
+a[href], button:not(:disabled), summary, select:not(:disabled),
+label:has(input:is([type="checkbox"], [type="radio"]):not(:disabled)),
+input:is([type="checkbox"], [type="radio"], [type="submit"], [type="button"], [type="reset"]):not(:disabled) {
+  cursor: pointer;
+}

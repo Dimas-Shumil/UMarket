@@ -46,7 +46,11 @@ async function start() {
       resolve();
     });
   });
-  logger.info({ port: env.PORT }, 'Server started');
+  if (env.NODE_ENV === 'development') {
+    console.log(`Сервер запущен: http://localhost:${env.PORT}/`);
+  } else {
+    logger.info({ port: env.PORT }, 'Server started');
+  }
 }
 
 process.once('SIGINT', () => void shutdown('SIGINT'));
