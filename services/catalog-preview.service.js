@@ -67,7 +67,7 @@ export const previewProducts = [
     branches: index % 3 === 0 ? ['demo-1'] : index % 3 === 1 ? ['demo-2'] : [],
   };
 });
-export const previewBranches = [{id:'demo-1',name:'Тестовый филиал 1'},{id:'demo-2',name:'Тестовый филиал 2'}];
+export const previewBranches = [{id:'demo-1',name:'Тестовый филиал 1'},{id:'demo-2',name:'Тестовый филиал 2'},{id:'demo-3',name:'Тестовый филиал 3'},{id:'demo-4',name:'Тестовый филиал 4'}];
 export function catalogPreview(env) {
   const enabled=env.NODE_ENV==='development';
   return {demo:enabled,ready:enabled,products:enabled?previewProducts:[],branches:enabled?previewBranches:[]};

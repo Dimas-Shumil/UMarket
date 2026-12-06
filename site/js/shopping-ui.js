@@ -60,7 +60,7 @@ function sync() {
     if(badge) {badge.hidden=!count;badge.textContent=String(count);}
     link.setAttribute('aria-label',(list==='cart'?'Корзина':'Избранное')+(count?': '+count:''));
     if(link.closest('.mobile-navigation')) {
-      if(location.pathname==='/'+list) link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
+      if(location.pathname==='/'+list || (list==='cart'&&location.pathname==='/checkout')) link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
     }
   }
 }

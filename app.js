@@ -52,6 +52,7 @@ export function createApp({ env, probe, logger = createLogger(env), rateLimitOpt
   app.get(['/', '/index.html'], (_req, res) => res.sendFile(local('./public/index.html')));
   app.get(['/catalog', '/collections', '/exclusive', '/history', '/gifts'], (_req, res) => res.sendFile(local('./public/catalog.html')));
   app.get('/favorites', (_req, res) => res.sendFile(local('./public/favorites.html')));
+  app.get('/checkout', (_req, res) => res.set('Cache-Control', 'no-store').sendFile(local('./public/checkout.html')));
   app.get('/cart', (_req, res) => res.sendFile(local('./public/cart.html')));
   app.get('/product/:slug', (req, res) => {
     const exists = catalogPreview(env).products.some(p => p.slug === req.params.slug);
