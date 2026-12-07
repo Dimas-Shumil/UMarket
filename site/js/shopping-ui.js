@@ -14,43 +14,20 @@ export async function fetchCatalog(params = new URLSearchParams()) {
   if (!Array.isArray(data.products) || !Array.isArray(data.branches)) throw new Error('catalog');
   return data;
 }
-export async function fetchCartCatalog(ids) {
-  if (demoCatalog) return fetchCatalog();
-  const products = [], branches = new Map();
-  async function addBatch(params) {
-    if (!params.size) return;
-    const data = await fetchCatalog(params);
-    products.push(...data.products);
-    for (const branch of data.branches) branches.set(branch.id, branch);
-  }
-  let params = new URLSearchParams();
-  for (const id of ids) {
-    const next = new URLSearchParams(params);
-    next.append('item', id);
-    if (next.size > 12 || next.toString().length > 6500) {
-      await addBatch(params);
-      params = new URLSearchParams({ item: id });
-    } else {
-      params = next;
-    }
-  }
-  await addBatch(params);
-  return { demo: false, ready: true, products, branches: [...branches.values()] };
-}
 export function bindFavorite(button,product,text=false) {
   button.dataset.favoriteId=product.slug;
   if(text) button.dataset.favoriteText='true';
-  button.addEventListener('click',()=>{shopping.change('favorites',product.slug,'toggle');announce(shopping.get().favorites.includes(product.slug)?'Добавлено в избранное':'Удалено из избранного');});
+  button.addEventListener('click',async()=>{if (await shopping.change('favorites',product.slug,'toggle') === false) return; announce(shopping.get().favorites.includes(product.slug)?'Добавлено в избранное':'Удалено из избранного');});
   syncButton(button,shopping.get());
 }
 export function bindCart(button,product) {
   const id = cartId(product);
   button.dataset.cartId=id;
   button.dataset.cartAllowed=String(canAdd(product));
-  button.addEventListener('click',()=>{
+  button.addEventListener('click',async()=>{
     if(!canAdd(product)) return;
     const exists=shopping.get().cart.includes(id);
-    if(!exists) shopping.change('cart',id,'add');
+    if(!exists && await shopping.change('cart',id,'add') === false) return;
     announce(exists?'Изделие уже в корзине':'Добавлено в корзину');
     openDrawer(button);
   });
@@ -58,6 +35,7 @@ export function bindCart(button,product) {
 }
 function syncButton(button,state) {
   if(button.dataset.favoriteId) {
+    button.disabled=shopping.ready === false;
     const selected=state.favorites.includes(button.dataset.favoriteId);
     button.setAttribute('aria-pressed',String(selected));
     button.setAttribute('aria-label',selected?'Удалить из избранного':'Добавить в избранное');
@@ -66,7 +44,7 @@ function syncButton(button,state) {
   }
   if(button.dataset.cartId) {
     const selected=state.cart.includes(button.dataset.cartId);
-    button.disabled=button.dataset.cartAllowed!=='true';
+    button.disabled=shopping.ready === false || button.dataset.cartAllowed!=='true';
     label(button,button.disabled?'Недоступно':selected?'В корзине':'В корзину');
   }
 }
@@ -105,23 +83,31 @@ export function itemRow(item,branches=[],compact=false) {
   } else article.append(make('div','shopping-item__photo shopping-item__placeholder','Нет фото'));
   const info=make('div','shopping-item__info');
   info.append(product?productLink(product):make('p','shopping-item__name','Изделие недоступно'));
+  if (!product && !demoCatalog) {
+    const row=shopping.row('cart',id);
+    if(row?.key) info.append(make('p','shopping-meta','Арт. ' + row.key));
+  }
   if(product) {
     info.append(make('p','shopping-meta',[product.metal,product.fineness,product.size?'Размер '+product.size:null].filter(Boolean).join(' · ')));
+    if(!demoCatalog) info.append(make('p','shopping-meta','Арт. ' + product.sku));
     if(product.condition==='used') info.append(make('p','shopping-meta','Бывшее в употреблении'));
-    if(!compact) {
+    if(!compact || !demoCatalog) {
       const names=branches.filter(b=>product.branches.includes(b.id)).map(b=>b.name);
       if(names.length) info.append(make('p','shopping-meta',names.join(', ')));
     }
     info.append(make('p','shopping-item__price',product.price==null?'Цена уточняется':money(product.price)));
   }
-  if(!canAdd(product)) info.append(make('p','shopping-unavailable','Экземпляр недоступен'));
+  if(!canAdd(product)) info.append(make('p','shopping-unavailable',shopping.row?.('cart', id)?.reason || 'Экземпляр недоступен'));
   const actions=make('div','shopping-item__actions');
   if(product) {
     const save=make('button','shopping-text-button','Отложить в избранное');save.type='button';
-    save.addEventListener('click',()=>{shopping.change('favorites',product.slug,'add');shopping.change('cart',id,'remove');announce('Изделие перенесено в избранное');});actions.append(save);
+    save.addEventListener('click',async()=>{
+      if (demoCatalog) { shopping.change('favorites',product.slug,'add'); shopping.change('cart',id,'remove'); }
+      else if (!await shopping.change('cart', id, 'move')) return;
+      announce('Изделие перенесено в избранное');});actions.append(save);
   }
   const remove=make('button','shopping-text-button','Удалить');remove.type='button';remove.setAttribute('aria-label','Удалить '+(product?.name||'изделие')+' из корзины');
-  remove.addEventListener('click',()=>{shopping.change('cart',id,'remove');announce('Изделие удалено из корзины');});actions.append(remove);info.append(actions);article.append(info);return article;
+  remove.addEventListener('click',async()=>{if(await shopping.change('cart',id,'remove') === false) return; announce('Изделие удалено из корзины');});actions.append(remove);info.append(actions);article.append(info);return article;
 }
 function drawDrawer(data) {
   if(!drawer?.open) return;
@@ -138,7 +124,7 @@ function initDrawer() {
   drawer.innerHTML=`<div class="shopping-drawer__inner"><header class="shopping-drawer__head"><h2 id="shopping-drawer-title">Корзина</h2><button class="shopping-close" type="button" aria-label="Закрыть корзину">×</button></header><div class="shopping-drawer__items" data-drawer-items></div><div class="shopping-drawer__bottom product-actions"><p class="shopping-total"><span>Итого за доступные изделия</span><strong data-drawer-total>—</strong></p><p class="shopping-meta" data-drawer-warning hidden>Некоторые изделия недоступны.</p><p class="shopping-meta">Демонстрационная корзина. Изделия не резервируются.</p><a class="button button--solid" href="/cart">Перейти в корзину</a><button type="button" class="button button--outline" data-drawer-continue>Продолжить покупки</button></div></div>`;
   document.body.append(drawer);
   drawer.querySelector('.shopping-close').addEventListener('click',()=>drawer.close());
-  if (!demoCatalog) drawer.querySelector('[data-drawer-warning] + p').textContent = 'Корзина сохраняется в этом браузере.';
+  if (!demoCatalog) drawer.querySelector('[data-drawer-warning] + p').textContent = 'Добавление в корзину не резервирует изделие.';
   const originalLink=drawer.querySelector('a[href="/cart"]');originalLink.replaceWith(actionButton('Перейти в корзину',true,'/cart'));
   const originalContinue=drawer.querySelector('[data-drawer-continue]');const continuation=actionButton('Продолжить покупки',false);originalContinue.replaceWith(continuation);continuation.addEventListener('click',()=>drawer.close());
   let outside=false;drawer.addEventListener('pointerdown',e=>{outside=e.target===drawer;});drawer.addEventListener('click',e=>{if(outside&&e.target===drawer)drawer.close();outside=false;});
@@ -150,12 +136,14 @@ async function openDrawer(trigger) {
   if(!drawer) initDrawer();
   drawer.showModal();activeCatalog=null;drawer.querySelector('[data-drawer-items]').replaceChildren(make('p','','Загрузка…'));drawer.querySelector('[data-drawer-total]').textContent='—';
   await refreshDrawer();
+  if (!demoCatalog) await shopping.refresh();
 }
 let drawerRevision = 0;
 async function refreshDrawer() {
+  if (!demoCatalog) { drawDrawer(shopping.catalog('cart')); return; }
   const request = ++drawerRevision;
   try {
-    const data = await fetchCartCatalog(shopping.get().cart);
+    const data = await fetchCatalog();
     if (request === drawerRevision && drawer?.open) {
       activeCatalog = data;
       drawDrawer(data);
@@ -166,6 +154,21 @@ async function refreshDrawer() {
 }
 export function initShoppingUI() {
   const live=make('div','shopping-sr-only');live.dataset.shoppingAnnouncement='';live.setAttribute('role','status');document.body.append(live);
+  const notice = make('aside','buyer-notice');
+  notice.hidden=true;notice.setAttribute('role','status');
+  document.body.append(notice);
+  window.addEventListener('buyer:notice', ({detail})=>{
+    notice.replaceChildren(make('span','',detail.message));
+    if(detail.retry) {
+      const retry=make('button','text-link','Повторить');
+      retry.onclick=()=>{notice.hidden=true;void detail.retry();};
+      notice.append(retry);
+    }
+    const close=make('button','text-link','Закрыть');
+    close.onclick=()=>{notice.hidden=true;};notice.append(close);
+    (drawer?.open ? drawer : document.body).append(notice);
+    notice.hidden=false;
+  });
   sync();
   window.addEventListener('shopping:change',()=>{sync();if (drawer?.open) { if (activeCatalog) drawDrawer(activeCatalog); void refreshDrawer(); }});
   window.addEventListener('popstate',sync);

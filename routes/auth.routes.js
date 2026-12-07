@@ -1,3 +1,4 @@
+import { attachShopping } from './shopping.routes.js';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
@@ -21,7 +22,7 @@ export function authRouter(db, security, env) {
   const save = (res, issued) => res.cookie(name, issued.token, { ...cookie, maxAge: issued.session.userId ? 30 * day : day });
   const csrf = session => security.digest('csrf', session.tokenDigest);
   const requireUser = req => { if (!req.session?.userId) reject(401); };
-  api.use('/auth', async (req, res, next) => {
+  api.use(['/auth','/shopping','/account/profile'], async (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     const entry = (req.get('cookie') || '').split(';').map(v => v.trim()).find(v => v.startsWith(name + '='));
     req.session = await readSession(db, security, entry?.slice(name.length + 1));
@@ -34,7 +35,7 @@ export function authRouter(db, security, env) {
       req.session = issued.session;
       save(res, issued);
     }
-    res.json({ csrf: csrf(req.session), email: req.session.user?.email ?? null });
+    res.json({ owner: security.digest('shopping-owner', req.session.userId || req.session.id), csrf: csrf(req.session), email: req.session.user?.email ?? null });
   });
   api.get('/auth/consent', async (_req, res) => {
     const version = await db.legalVersion.findFirst({ where: published, select: { id: true, revision: true, content: true } });
@@ -89,5 +90,6 @@ export function authRouter(db, security, env) {
     await revoke(req, res, req.params.id);
   });
   api.post('/auth/logout', async (req, res) => { requireUser(req); await revoke(req, res, req.session.id); });
+  attachShopping(api, db, csrf);
   return api;
 }

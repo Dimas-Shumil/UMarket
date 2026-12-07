@@ -1,5 +1,6 @@
+import { demoCatalog } from './catalog-mode.js';
 import {shopping,cartSummary} from './shopping-state.js';
-import {make,fetchCatalog,fetchCartCatalog,bindCart,itemRow} from './shopping-ui.js';
+import {make,fetchCatalog,bindCart,itemRow} from './shopping-ui.js';
 import {productCard} from './product-card.js';
 import {actionButton} from './button-motion.js';
 import {saveQuote} from './checkout-model.js';
@@ -17,6 +18,7 @@ function empty(kind) {
 }
 function render() {
   const kind=current(), state=shopping.get(), ids=state[kind], title=kind==='cart'?'Корзина':'Избранное';
+  if (!demoCatalog) catalog = shopping.catalog(kind);
   document.title=title+' — Ювелирный Маркет';
   const head=make('div','shopping-heading');const group=make('div');group.append(make('h1','',title),make('p','shopping-meta',ids.length+' '+(['изделий','изделие','изделия','изделия','изделия'][ids.length%100>=11&&ids.length%100<=14?0:Math.min(ids.length%10,5)]||'изделий')));head.append(group,link('Перейти в каталог','/catalog'));root.replaceChildren(head);
   const tabs=make('nav','shopping-tabs');tabs.setAttribute('aria-label','Покупательские разделы');for(const [path,name] of [['favorites','Избранное'],['cart','Корзина']]){const a=link(name,'/'+path,'');if(kind===path)a.setAttribute('aria-current','page');tabs.append(a);}root.append(tabs);
@@ -44,14 +46,15 @@ function render() {
   layout.append(list,summary);root.append(layout,link('Продолжить покупки','/catalog'));
 }
 async function load() {
+  if (!demoCatalog) { render(); return; }
   const request = ++revision;
-  const kind = current(), ids = shopping.get().cart;
+  const ids = shopping.get().cart;
   requestedCart = JSON.stringify(ids);
   failed = false;
   catalog = null;
   render();
   try {
-    const data = await (kind === 'cart' ? fetchCartCatalog(ids) : fetchCatalog());
+    const data = await fetchCatalog();
     if (request !== revision) return;
     catalog = data;
   } catch {
@@ -63,7 +66,7 @@ async function load() {
 function navigate(){void load();window.scrollTo({top:0,behavior:'instant'});root.querySelector('h1')?.setAttribute('tabindex','-1');root.querySelector('h1')?.focus({preventScroll:true});}
 window.addEventListener('shopping:change',()=>{
  const focused=document.activeElement;const inside=root.contains(focused);const id=focused?.dataset.favoriteId||focused?.dataset.cartId;const attr=focused?.dataset.favoriteId?'favoriteId':'cartId';
- if (current() === 'cart' && requestedCart !== JSON.stringify(shopping.get().cart)) void load();
+ if (demoCatalog && current() === 'cart' && requestedCart !== JSON.stringify(shopping.get().cart)) void load();
  else render();
  if(inside){const next=id?[...root.querySelectorAll('[data-favorite-id],[data-cart-id]')].find(el=>el.dataset[attr]===id):null;const target=next||root.querySelector('.shopping-tabs [aria-current]');target?.focus({preventScroll:true});}
 });window.addEventListener('shopping:navigate',navigate);window.addEventListener('popstate',navigate);load();

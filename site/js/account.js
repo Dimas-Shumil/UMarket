@@ -1,3 +1,4 @@
+import { buyerRequest } from './buyer-api.js';
 import { demoCatalog } from './catalog-mode.js';
 import {authRequest} from './auth-api.js';
 import {sections,orderStates,route,demoMode,accountUrl,createDemo,validateProfile,validateAddress} from './account-model.js';
@@ -72,6 +73,26 @@ async function renderBuyer(context){
     catch(error){message.textContent=error.message;}
   });
   content.replaceChildren(heading('Личный кабинет','h1'),panel(heading(context.email),actions(action('Активные сессии','/account/settings',false),logout)),message);
+  content.append(actions(action('Мой профиль','/account/profile',false),action('Избранное','/favorites',false),action('Корзина','/cart',false)));
+  window.addEventListener('buyer:expired', () => { content.replaceChildren(); location.reload(); }, { once: true });
+  if (!demoCatalog) window.addEventListener('shopping:change', () => {
+    if (shopping.ready && shopping.csrf !== context.csrf) { content.replaceChildren(); location.reload(); }
+  });
+  if(location.pathname==='/account/profile') {
+    const values=await buyerRequest('account/profile');
+    if(values.email!==context.email){ location.reload(); return; }
+    const form=editor(profileFields.slice(0,3),values,validateProfile,async body=>{
+      const submit=form.querySelector('button[type="submit"]');
+      if(submit.disabled)return;
+      submit.disabled=true;
+      try{
+        const saved=await buyerRequest('account/profile',{method:'PATCH',csrf:context.csrf,body});
+        for(const [key] of profileFields.slice(0,3))form.querySelector('#account-field-'+key).value=saved[key]??'';
+        message.textContent='Профиль сохранён.';
+      }catch(error){message.textContent=error.message;}finally{submit.disabled=false;}
+    });
+    content.append(panel(heading('Мой профиль'),p('Почта для входа: '+values.email),form));
+  }
   if(location.pathname!=='/account/settings')return;
   const rows=await authRequest('sessions');
   content.append(heading('Активные сессии'));

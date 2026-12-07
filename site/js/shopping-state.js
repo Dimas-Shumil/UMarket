@@ -1,7 +1,7 @@
+import { serverShopping } from './server-shopping.js';
 import { demoCatalog } from './catalog-mode.js';
 
 export const STORAGE_KEY = 'umarket.shopping.demo.v1';
-const PUBLIC_STORAGE_KEY = 'umarket.shopping.catalog.v1';
 const validId = id => typeof id === 'string' && /^[a-z0-9-]{1,120}$/.test(id);
 const validPublicId = id => typeof id === 'string' && id.length > 0 && id.length <= 512 && !id.includes('\0');
 export function normalizeState(value, acceptsId = validId) {
@@ -54,9 +54,9 @@ export function createShoppingState(storage, notify = () => {}, key = STORAGE_KE
 }
 let storage;
 try { storage = typeof window !== 'undefined' ? window.localStorage : null; } catch { storage = null; }
-const key = demoCatalog ? STORAGE_KEY : PUBLIC_STORAGE_KEY;
-export const shopping = createShoppingState(storage, () => { if(typeof window !== 'undefined') window.dispatchEvent(new Event('shopping:change')); }, key);
-if(typeof window !== 'undefined') {
-  window.addEventListener('storage', e => { if(e.key===key || e.key===null) shopping.refresh(); });
+const notify = () => { if (typeof window !== 'undefined') window.dispatchEvent(new Event('shopping:change')); };
+export const shopping = !demoCatalog && typeof window !== 'undefined' ? serverShopping(notify) : createShoppingState(storage, notify, STORAGE_KEY);
+if (demoCatalog && typeof window !== 'undefined') {
+  window.addEventListener('storage', e => { if(e.key===STORAGE_KEY || e.key===null) shopping.refresh(); });
   window.addEventListener('pageshow', () => shopping.refresh());
 }

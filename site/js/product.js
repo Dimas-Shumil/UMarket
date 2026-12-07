@@ -72,7 +72,7 @@ function render(product,branches,demo){
   const favorite=el('button','product-favorite','В избранное');
   favorite.type='button'; bindFavorite(favorite,product,true);
   actions.append(favorite);
-  info.append(actions,el('p','product-note',demo ? 'Демонстрационная корзина и примерка.' : 'Корзина сохраняется в этом браузере. Оформление заказа пока недоступно.'));
+  info.append(actions,el('p','product-note',demo ? 'Демонстрационная корзина и примерка.' : 'Войдите в аккаунт, чтобы открыть свою корзину на другом устройстве. Оформление заказа пока недоступно.'));
   info.append(section('Характеристики',facts([
     ['Металл',product.metal],['Цвет',product.color],['Проба',product.fineness],['Размер',product.size == null ? null : [product.size, product.sizeUnit].filter(Boolean).join(' ')],['Вес',product.weight==null?null:product.weight+' г'],['Вставки',product.stones],['Состояние',product.condition==='used'?'Бывшее в употреблении':'Новое'],['Производитель',product.manufacturer],['Огранка',product.cut],
   ]),true));

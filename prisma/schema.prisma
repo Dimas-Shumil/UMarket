@@ -429,7 +429,17 @@ model ItemDocument {
   @@unique([itemId, assetId])
 }
 
+model ShoppingImport {
+  id     String       @id @db.Uuid
+  listId String       @db.Uuid
+  list   ShoppingList @relation(fields: [listId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  result Json
+
+  @@index([listId])
+}
+
 model ShoppingList {
+  imports ShoppingImport[]
   id             String           @id @default(uuid()) @db.Uuid
   createdAt      DateTime         @default(now()) @db.Timestamptz(3)
   mergedAt       DateTime?        @db.Timestamptz(3)
