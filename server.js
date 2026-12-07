@@ -3,7 +3,11 @@ import { loadEnv } from './config/env.js';
 import { createLogger, safeErrorType } from './lib/logger.js';
 import { createApp } from './app.js';
 
-let server, database, logger, startup;
+import { security } from './config/auth.js';
+import { authRouter } from './routes/auth.routes.js';
+import { startMailer } from './services/mail.service.js';
+
+let server, database, logger, startup, stopMail;
 let stopping = false;
 
 async function shutdown(reason, exitCode = 0) {
@@ -17,6 +21,7 @@ async function shutdown(reason, exitCode = 0) {
       server.close((error) => error ? reject(error) : resolve());
       server.closeIdleConnections();
     });
+    await stopMail?.();
     await database?.disconnect();
     logger?.info({ reason }, 'Shutdown completed');
   } catch { exitCode = 1; logger?.error('Shutdown failed'); }
@@ -31,7 +36,10 @@ async function start() {
   database = createDatabase(env);
   await database.connect();
   if (stopping) return;
-  server = http.createServer(createApp({ env, logger, probe: database.probe }));
+  const auth = security(process.env.AUTH_MASTER_KEY);
+  const apiRouter = authRouter(database.prisma, auth, env);
+  stopMail = startMailer(database.prisma, auth, env, logger);
+  server = http.createServer(createApp({ env, logger, probe: database.probe, apiRouter }));
   server.requestTimeout = 30_000;
   server.headersTimeout = 15_000;
   server.keepAliveTimeout = 5_000;

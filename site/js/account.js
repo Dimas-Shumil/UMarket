@@ -1,3 +1,4 @@
+import {authRequest} from './auth-api.js';
 import {sections,orderStates,route,demoMode,accountUrl,createDemo,validateProfile,validateAddress} from './account-model.js';
 import {fetchCatalog,make} from './shopping-ui.js';
 import {shopping} from './shopping-state.js';
@@ -22,7 +23,7 @@ const empty=(title,text,href='/catalog',label='Перейти в каталог'
 const iconPaths={calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/>',pin:'<path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',file:'<path d="M6 3h8l4 4v14H6zM14 3v5h5M9 12h6M9 16h6"/>',bell:'<path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5zM10 20h4"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',logout:'<path d="M12 4H4v16h8M10 12h11m-4-4 4 4-4 4"/>'};
 function icon(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class','icon');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');if(iconPaths[name]){svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.5');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.innerHTML=iconPaths[name];}else{const use=document.createElementNS(svg.namespaceURI,'use');use.setAttribute('href','/site/icons/home.svg#'+name);svg.append(use);}return svg;}
 function showMessage(text){announcement=text;const live=content.querySelector('[data-account-live]');if(live)live.textContent=text;}
-function navigate(href){history.pushState(null,'',href);editing=null;render(true);window.dispatchEvent(new Event('shopping:navigate'));}
+function navigate(href){history.pushState(null,'',href);editing=null;if(!realUser)render(true);window.dispatchEvent(new Event('shopping:navigate'));}
 function navRender(){nav.replaceChildren();const details=e('details','account-nav-details');details.open=matchMedia('(min-width: 901px)').matches;const summary=e('summary','account-nav-summary',sections.find(x=>x[0]===current.section)?.[1]||'Разделы');summary.append(icon('chevron-down'));details.append(summary);const list=e('div','account-nav-list');for(const [id,title,ic] of sections){const a=link(title,id==='favorites'?'/favorites':url(id),'account-nav-link');if(id==='favorites')a.setAttribute('aria-label','Избранное: '+shopping.get().favorites.length);a.prepend(icon(ic));if(id===current.section)a.setAttribute('aria-current','page');list.append(a);}const logout=e('button','account-nav-link account-logout','Выйти');logout.type='button';logout.prepend(icon('logout'));logout.addEventListener('click',()=>confirmAction('Выйти из демонстрационного кабинета?',()=>{state=null;mode='guest';navigate('/account');}));list.append(logout);details.append(list);nav.append(details);for(const a of document.querySelectorAll('[data-account-nav]'))a.href=url();}
 function confirmAction(title,fn){const prior=document.activeElement;const d=e('dialog','dialog account-confirm');const h=heading(title);const cancel=btn('Отмена',()=>d.close(),false), yes=btn('Подтвердить',()=>{d.close();fn();});d.append(h,actions(cancel,yes));document.body.append(d);d.addEventListener('close',()=>{d.remove();if(prior?.isConnected)prior.focus();},{once:true});d.showModal();cancel.focus();}
 function productMini(product){return append(e('div','account-mini'),photo(product),append(e('div','account-mini-copy'),e('strong','',product.name),p(product.sku)));}
@@ -53,10 +54,41 @@ function addresses(){content.append(p('Адреса не отправляютс�
 function notifications(){if(!state.notifications.length){content.append(empty('Уведомлений пока нет','Здесь появятся события по заказам и примеркам.',null));return;}for(const n of state.notifications)content.append(panel(append(e('div','account-section-heading'),heading(n.text),tag(n.read?'Прочитано':'Новое')),!n.read?actions(btn('Отметить прочитанным',()=>{n.read=true;render();showMessage('Уведомление прочитано.');content.querySelector('h1')?.focus();},false)):null));}
 function settings(){const form=e('form','account-form');for(const [key,title] of [['orders','Уведомления о заказах'],['fittings','Уведомления о примерках'],['news','Новости магазина']]){const label=e('label','account-check'),input=e('input');input.type='checkbox';input.checked=state.preferences[key];input.addEventListener('change',()=>{state.preferences[key]=input.checked;showMessage('Демонстрационные настройки изменены.');});label.append(input,document.createTextNode(title));form.append(label);}form.addEventListener('submit',ev=>ev.preventDefault());content.append(panel(heading('Настройки уведомлений'),p('Настройки демонстрационные; сообщения не отправляются.'),form),panel(heading('Безопасность'),p('Настоящие сессии и пароли появятся на этапе 05.'),actions(action('Изменение пароля','/reset-password',false),btn('Выйти',()=>confirmAction('Выйти из демонстрационного кабинета?',()=>{state=null;mode='guest';navigate('/account');}),false))));}
 function render(focus=false){current=route(location.pathname);content.replaceChildren();announcement='';if(!current){layout.hidden=true;status.textContent='Раздел не найден.';return;}if(!enabled){layout.hidden=true;status.replaceChildren(p('Личный кабинет пока недоступен. Авторизация будет подключена на следующем этапе.'),link('В каталог','/catalog'));return;}status.hidden=true;layout.hidden=false;root.querySelector('[data-demo-note]').hidden=false;const requested=demoMode(new URLSearchParams(location.search).get('demo'),enabled);if(requested!==mode||!state){mode=requested;state=createDemo(mode,data);filter='all';editing=null;}for(const a of document.querySelectorAll('[data-account-nav]'))a.href=url();nav.hidden=mode==='guest';layout.classList.toggle('is-guest',mode==='guest');const title=mode==='guest'?'Личный кабинет':current.section===''?(state.profile.firstName?'Добро пожаловать, '+state.profile.firstName:'Добро пожаловать'):sections.find(x=>x[0]===current.section)?.[1]||'Личный кабинет';const h=heading(title,'h1');h.tabIndex=-1;content.append(h);const live=p('','account-live');live.dataset.accountLive='';live.setAttribute('role','status');content.append(live);document.title=title+' — Ювелирный Маркет';if(mode==='guest'){content.append(panel(heading('Ваши украшения всегда рядом'),p('Войдите или откройте демонстрационный кабинет, чтобы посмотреть его возможности.'),actions(action('Войти','/login'),action('Зарегистрироваться','/register',false)),actions(action('Демо: действующий покупатель',accountUrl('',null,'returning'),false),action('Демо: новый покупатель',accountUrl('',null,'new'),false))));}else{navRender();switch(current.section){case '':overview();break;case 'orders':orders(current.id);break;case 'collection':collection(current.id);break;case 'fittings':fittings();break;case 'profile':profile();break;case 'addresses':addresses();break;case 'documents':content.append(empty('Документов пока нет','Здесь будут доступны документы приобретённых изделий. Демонстрационные чеки и сертификаты не создаются.',null),panel(heading('Документы магазина (проекты)'),...['/offer','/privacy-policy','/personal-data-consent','/marketing-consent','/cookies'].map((href,i)=>link(['Публичная оферта','Политика обработки персональных данных','Согласие на обработку данных','Согласие на рассылки','Cookies и локальное хранение'][i],href))));break;case 'notifications':notifications();break;case 'settings':settings();break;}}if(focus){h.focus({preventScroll:true});window.scrollTo({top:0,behavior:'instant'});}}
-root.addEventListener('click',ev=>{const a=ev.target.closest('a[data-account-route]');if(!a||ev.defaultPrevented||ev.button!==0||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;ev.preventDefault();navigate(a.getAttribute('href'));});
-window.addEventListener('popstate',()=>{editing=null;render(true);});
+root.addEventListener('click',ev=>{const a=ev.target.closest('a[data-account-route]');if(realUser||!a||ev.defaultPrevented||ev.button!==0||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;ev.preventDefault();navigate(a.getAttribute('href'));});
+window.addEventListener('popstate',()=>{editing=null;if(!realUser)render(true);});
 matchMedia('(min-width: 901px)').addEventListener('change',ev=>{const d=nav.querySelector('details');if(d)d.open=ev.matches;});
-window.addEventListener('pagehide',()=>{state=null;content.querySelectorAll('form').forEach(form=>form.reset());content.querySelectorAll('input:not([type=checkbox]),textarea').forEach(input=>{input.value='';});});
-window.addEventListener('pageshow',ev=>{if(ev.persisted&&enabled)render();});
+window.addEventListener('pagehide',()=>{state=null;if(realUser)content.replaceChildren();content.querySelectorAll('form').forEach(form=>form.reset());content.querySelectorAll('input:not([type=checkbox]),textarea').forEach(input=>{input.value='';});});
+window.addEventListener('pageshow',ev=>{if(ev.persisted)location.reload();});
 window.addEventListener('shopping:change',()=>{const a=nav.querySelector('a[href="/favorites"]');if(a)a.setAttribute('aria-label','Избранное: '+shopping.get().favorites.length);});
-try{data=await fetchCatalog();enabled=data.demo===true&&data.ready===true;render();}catch{layout.hidden=true;status.hidden=false;status.replaceChildren(p('Не удалось загрузить личный кабинет.'),btn('Повторить',()=>location.reload()));}
+let realUser=false;
+async function renderBuyer(context){
+  realUser=true;status.hidden=true;layout.hidden=false;nav.hidden=true;
+  root.querySelector('[data-demo-note]').hidden=true;
+  layout.classList.add('is-guest');
+  const message=p('');message.setAttribute('role','status');
+  const logout=btn('Выйти',async()=>{
+    try{await authRequest('logout',{method:'POST',csrf:context.csrf});location.replace('/account');}
+    catch(error){message.textContent=error.message;}
+  });
+  content.replaceChildren(heading('Личный кабинет','h1'),panel(heading(context.email),actions(action('Активные сессии','/account/settings',false),logout)),message);
+  if(location.pathname!=='/account/settings')return;
+  const rows=await authRequest('sessions');
+  content.append(heading('Активные сессии'));
+  for(const row of rows){
+    const card=panel(heading(row.current?'Текущая сессия':'Другая сессия'),p('Вход: '+new Date(row.createdAt).toLocaleString('ru-RU')),p('Последняя активность: '+new Date(row.lastSeenAt).toLocaleString('ru-RU')));
+    if(!row.current)card.append(btn('Завершить сессию',async()=>{
+      try{await authRequest('sessions/'+row.id,{method:'DELETE',csrf:context.csrf});card.remove();}
+      catch(error){message.textContent=error.message;}
+    },false));
+    content.append(card);
+  }
+}
+try{
+  const context=await authRequest('context');
+  if(context.email)await renderBuyer(context);
+  else{
+    data=await fetchCatalog();enabled=data.demo===true&&data.ready===true;
+    if(enabled)render();
+    else{layout.hidden=true;status.replaceChildren(heading('Личный кабинет','h1'),actions(action('Войти','/login'),action('Зарегистрироваться','/register',false)),link('В каталог','/catalog'));}
+  }
+}catch{layout.hidden=true;status.hidden=false;status.replaceChildren(p('Не удалось загрузить личный кабинет.'),btn('Повторить',()=>location.reload()));}
