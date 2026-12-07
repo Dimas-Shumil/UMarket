@@ -58,7 +58,7 @@ function initShowcase(showcase) {
   const caption = showcase.querySelector('[data-jewel-caption]');
   let hovered, focused, selected;
   const available = new Set();
-  fetch('/api/catalog').then(r=>r.ok?r.json():null).then(data=>{for(const p of data?.products ?? []) if(p.collections.includes('exclusive')) available.add(p.slug);}).catch(()=>{});
+  fetch('/api/catalog?collection=exclusive').then(r=>r.ok?r.json():null).then(data=>{for(const p of data?.products ?? []) if(p.collections.includes('exclusive')) available.add(p.slug);}).catch(()=>{});
 
   function render() {
     const current = hovered ?? focused ?? selected;

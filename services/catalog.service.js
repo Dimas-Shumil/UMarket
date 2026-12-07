@@ -1,0 +1,153 @@
+import { comparePrices, selectProducts } from '../site/js/catalog-model.js';
+
+const imageTypes = ['image/webp', 'image/jpeg', 'image/png', 'image/avif', 'image/gif'];
+const imageKey = /^(?:\/)?site\/images\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.(?:webp|jpe?g|png|avif|gif)$/i;
+const branchSelect = { code: true, name: true, city: true, address: true };
+const media = {
+  where: { asset: { access: 'PUBLIC', mimeType: { in: imageTypes } } },
+  orderBy: [{ position: 'asc' }, { id: 'asc' }],
+  select: { caption: true, asset: { select: { objectKey: true } } },
+};
+const productSelect = {
+  slug: true, name: true, description: true, manufacturer: true,
+  category: { select: { slug: true, name: true } },
+  collections: { select: { collection: { select: { slug: true } } } },
+  media,
+};
+const itemSelect = {
+  sku: true, condition: true, metal: true, color: true, fineness: true,
+  weightGrams: true, sizeValue: true, sizeUnit: true, conditionDescription: true,
+  defects: true, completeness: true, priceKopecks: true,
+  branch: { select: branchSelect },
+  stones: { orderBy: { id: 'asc' }, select: { kind: true, cut: true, color: true, clarity: true, quantity: true, carats: true } },
+  media,
+};
+const publicStock = { status: 'AT_BRANCH', branch: { active: true } };
+const branchDto = ({ code, name, city, address }) => ({ id: code, name, city, address });
+
+function project(product, item) {
+  const photos = new Map();
+  for (const { asset, caption } of [...item.media, ...product.media]) {
+    if (!imageKey.test(asset.objectKey)) continue;
+    const path = '/' + asset.objectKey.replace(/^\//, '');
+    if (!photos.has(path)) photos.set(path, caption);
+  }
+  const stoneKinds = [...new Set(item.stones.map(stone => stone.kind))];
+  const price = item.priceKopecks;
+  return {
+    slug: product.slug, name: product.name, description: product.description, manufacturer: product.manufacturer,
+    category: product.category.slug, categoryName: product.category.name,
+    collections: product.collections.map(({ collection }) => collection.slug),
+    sku: item.sku, item: item.sku, metal: item.metal, color: item.color, fineness: item.fineness,
+    size: item.sizeValue?.toString() ?? null, sizeUnit: item.sizeUnit,
+    weight: item.weightGrams == null ? null : Number(item.weightGrams),
+    stones: stoneKinds.join(', ') || 'Без вставок', stoneKinds,
+    stoneDetails: item.stones.map(({ carats, ...stone }) => ({ ...stone, carats: carats?.toString() ?? null })),
+    condition: item.condition.toLowerCase(), conditionDescription: item.conditionDescription,
+    defects: item.defects, completeness: item.completeness,
+    price: price === null ? null : price <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(price) : price.toString(),
+    branches: [item.branch.code], photos: [...photos.keys()], photoLabels: [...photos.values()],
+    cardPhotos: [...photos.keys()].slice(0, 2),
+  };
+}
+
+function representative(items) {
+  return items.reduce((best, item) => {
+    if (!best) return item;
+    const price = comparePrices(item.price, best.price);
+    if (price < 0 || (price === 0 && item.sku < best.sku)) return item;
+    return best;
+  }, null);
+}
+
+function filterOptions(items) {
+  const values = {
+    metal: items.map(item => item.metal),
+    color: items.map(item => item.color),
+    fineness: items.map(item => item.fineness),
+    size: items.map(item => item.sizeValue?.toString()),
+    stones: items.flatMap(item => item.stones.map(stone => stone.kind)),
+  };
+  return Object.fromEntries(Object.entries(values).map(([field, entries]) => [
+    field, [...new Set(entries.filter(value => value != null && value !== ''))]
+      .sort((left, right) => String(left).localeCompare(String(right), 'ru', { numeric: true })),
+  ]));
+}
+
+export function createCatalog(prisma) {
+  const findProducts = (db, where, stock, take) => db.product.findMany({
+    where: { status: 'PUBLISHED', ...where, items: { some: stock } },
+    orderBy: { slug: 'asc' },
+    take,
+    select: { ...productSelect, items: { where: stock, select: itemSelect } },
+  });
+  const snapshot = (read) => prisma.$transaction(read, { isolationLevel: 'RepeatableRead' });
+  return {
+    list(params) {
+      return snapshot(async db => {
+        const branch = params.get('branch');
+        const category = params.get('category');
+        const collection = params.get('collection');
+        const requested = params.getAll('item');
+        const stock = {
+          ...publicStock,
+          ...(branch && { branch: { active: true, code: branch } }),
+          ...(requested.length && { sku: { in: requested } }),
+        };
+        const records = await findProducts(db, {
+          ...(category && { category: { slug: category } }),
+          ...(collection && { collections: { some: { collection: { slug: collection } } } }),
+        }, stock);
+        const branches = await db.branch.findMany({
+          where: { active: true }, orderBy: { code: 'asc' }, select: branchSelect,
+        });
+        let metadata = {};
+        if (params.get('facets') === '1') {
+          const categories = await db.category.findMany({
+            where: { products: { some: { status: 'PUBLISHED', items: { some: publicStock } } } },
+            orderBy: { name: 'asc' }, select: { slug: true, name: true },
+          });
+          const filterItems = await db.item.findMany({
+            where: { ...publicStock, product: { status: 'PUBLISHED' } },
+            select: { metal: true, color: true, fineness: true, sizeValue: true, stones: { select: { kind: true } } },
+          });
+          metadata = { categories, facets: filterOptions(filterItems) };
+        }
+        const products = records.flatMap(record => {
+          const items = selectProducts(record.items.map(item => project(record, item)), params);
+          if (requested.length) return items;
+          const selected = representative(items);
+          return selected ? [selected] : [];
+        });
+        return {
+          demo: false, ready: true, products: selectProducts(products, params), branches: branches.map(branchDto),
+          ...metadata,
+        };
+      });
+    },
+    detail(slug, sku, { related = true } = {}) {
+      return snapshot(async db => {
+        const [record] = await findProducts(db, { slug }, publicStock, 1);
+        if (!record) return { demo: false, product: null, branches: [], related: [], alternative: false };
+        const items = record.items.map(item => project(record, item));
+        const product = sku === null ? representative(items) : items.find(item => item.sku === sku);
+        if (!product) return { demo: false, product: null, branches: [], related: [], alternative: Boolean(sku) };
+        const branches = new Map(record.items.map(item => [item.branch.code, branchDto(item.branch)]));
+        const recommendations = [];
+        if (related) {
+          const others = await findProducts(db, {
+            slug: { not: slug },
+            OR: [
+              { category: { slug: product.category } },
+              { collections: { some: { collection: { slug: { in: product.collections } } } } },
+            ],
+          }, publicStock, 4);
+          for (const other of others) {
+            recommendations.push(representative(other.items.map(item => project(other, item))));
+          }
+        }
+        return { demo: false, product, branches: [...branches.values()], related: recommendations, alternative: false };
+      });
+    },
+  };
+}

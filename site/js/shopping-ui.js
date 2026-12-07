@@ -1,18 +1,41 @@
-import {shopping,canAdd,cartSummary} from './shopping-state.js';
-import {money} from './catalog-model.js';
+import {shopping,canAdd,cartSummary,cartId} from './shopping-state.js';
+import {demoCatalog} from './catalog-mode.js';
+import {money, productHref} from './catalog-model.js';
 import {actionButton} from './button-motion.js';
 export const make = (tag, cls, text) => {const e=document.createElement(tag); if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
 const label = (button,text) => button.setLabel ? button.setLabel(text) : button.textContent=text;
 let activeCatalog = null;
 let drawer, drawerTrigger, drawerTriggerId;
 const shoppingPaths = ['/favorites','/cart'];
-export async function fetchCatalog() {
-  const response=await fetch('/api/catalog',{cache:'no-store'});
-  if(!response.ok) throw Error('catalog');
-  const data=await response.json();
-  if(!Array.isArray(data.products)||!Array.isArray(data.branches)) throw Error('catalog');
-  activeCatalog=data;
+export async function fetchCatalog(params = new URLSearchParams()) {
+  const response = await fetch('/api/catalog' + (params.size ? '?' + params : ''), { cache: 'no-store' });
+  if (!response.ok) throw new Error('catalog');
+  const data = await response.json();
+  if (!Array.isArray(data.products) || !Array.isArray(data.branches)) throw new Error('catalog');
   return data;
+}
+export async function fetchCartCatalog(ids) {
+  if (demoCatalog) return fetchCatalog();
+  const products = [], branches = new Map();
+  async function addBatch(params) {
+    if (!params.size) return;
+    const data = await fetchCatalog(params);
+    products.push(...data.products);
+    for (const branch of data.branches) branches.set(branch.id, branch);
+  }
+  let params = new URLSearchParams();
+  for (const id of ids) {
+    const next = new URLSearchParams(params);
+    next.append('item', id);
+    if (next.size > 12 || next.toString().length > 6500) {
+      await addBatch(params);
+      params = new URLSearchParams({ item: id });
+    } else {
+      params = next;
+    }
+  }
+  await addBatch(params);
+  return { demo: false, ready: true, products, branches: [...branches.values()] };
 }
 export function bindFavorite(button,product,text=false) {
   button.dataset.favoriteId=product.slug;
@@ -21,12 +44,13 @@ export function bindFavorite(button,product,text=false) {
   syncButton(button,shopping.get());
 }
 export function bindCart(button,product) {
-  button.dataset.cartId=product.slug;
+  const id = cartId(product);
+  button.dataset.cartId=id;
   button.dataset.cartAllowed=String(canAdd(product));
   button.addEventListener('click',()=>{
     if(!canAdd(product)) return;
-    const exists=shopping.get().cart.includes(product.slug);
-    if(!exists) shopping.change('cart',product.slug,'add');
+    const exists=shopping.get().cart.includes(id);
+    if(!exists) shopping.change('cart',id,'add');
     announce(exists?'Изделие уже в корзине':'Добавлено в корзину');
     openDrawer(button);
   });
@@ -66,15 +90,18 @@ function sync() {
 }
 export function productLink(product) {
   const a=make('a','shopping-item__name',product.name);
-  a.href='/product/'+encodeURIComponent(product.slug)+'?from='+encodeURIComponent(location.pathname+location.search);
+  a.href = productHref(product, location.pathname + location.search);
   return a;
 }
 export function itemRow(item,branches=[],compact=false) {
   const {id,product}=item;
   const article=make('article','shopping-item');
-  if(product) {
+  const frame = product?.cardPhotos?.[0] || product?.photos?.[0];
+  if (frame) {
     const photo=make('a','shopping-item__photo'); photo.href=productLink(product).href;
-    const img=make('img');img.src=product.cardPhotos?.[0]||product.photos?.[0];img.alt=product.name;img.loading='lazy';photo.append(img);article.append(photo);
+    const img=make('img');img.src=frame;img.alt=product.name;img.loading='lazy';
+    img.addEventListener('error', () => { photo.classList.add('shopping-item__placeholder'); photo.replaceChildren('Нет фото'); }, { once: true });
+    photo.append(img);article.append(photo);
   } else article.append(make('div','shopping-item__photo shopping-item__placeholder','Нет фото'));
   const info=make('div','shopping-item__info');
   info.append(product?productLink(product):make('p','shopping-item__name','Изделие недоступно'));
@@ -87,11 +114,11 @@ export function itemRow(item,branches=[],compact=false) {
     }
     info.append(make('p','shopping-item__price',product.price==null?'Цена уточняется':money(product.price)));
   }
-  if(!canAdd(product)) info.append(make('p','shopping-unavailable','Недоступно для оформления'));
+  if(!canAdd(product)) info.append(make('p','shopping-unavailable','Экземпляр недоступен'));
   const actions=make('div','shopping-item__actions');
   if(product) {
     const save=make('button','shopping-text-button','Отложить в избранное');save.type='button';
-    save.addEventListener('click',()=>{shopping.change('favorites',id,'add');shopping.change('cart',id,'remove');announce('Изделие перенесено в избранное');});actions.append(save);
+    save.addEventListener('click',()=>{shopping.change('favorites',product.slug,'add');shopping.change('cart',id,'remove');announce('Изделие перенесено в избранное');});actions.append(save);
   }
   const remove=make('button','shopping-text-button','Удалить');remove.type='button';remove.setAttribute('aria-label','Удалить '+(product?.name||'изделие')+' из корзины');
   remove.addEventListener('click',()=>{shopping.change('cart',id,'remove');announce('Изделие удалено из корзины');});actions.append(remove);info.append(actions);article.append(info);return article;
@@ -111,6 +138,7 @@ function initDrawer() {
   drawer.innerHTML=`<div class="shopping-drawer__inner"><header class="shopping-drawer__head"><h2 id="shopping-drawer-title">Корзина</h2><button class="shopping-close" type="button" aria-label="Закрыть корзину">×</button></header><div class="shopping-drawer__items" data-drawer-items></div><div class="shopping-drawer__bottom product-actions"><p class="shopping-total"><span>Итого за доступные изделия</span><strong data-drawer-total>—</strong></p><p class="shopping-meta" data-drawer-warning hidden>Некоторые изделия недоступны.</p><p class="shopping-meta">Демонстрационная корзина. Изделия не резервируются.</p><a class="button button--solid" href="/cart">Перейти в корзину</a><button type="button" class="button button--outline" data-drawer-continue>Продолжить покупки</button></div></div>`;
   document.body.append(drawer);
   drawer.querySelector('.shopping-close').addEventListener('click',()=>drawer.close());
+  if (!demoCatalog) drawer.querySelector('[data-drawer-warning] + p').textContent = 'Корзина сохраняется в этом браузере.';
   const originalLink=drawer.querySelector('a[href="/cart"]');originalLink.replaceWith(actionButton('Перейти в корзину',true,'/cart'));
   const originalContinue=drawer.querySelector('[data-drawer-continue]');const continuation=actionButton('Продолжить покупки',false);originalContinue.replaceWith(continuation);continuation.addEventListener('click',()=>drawer.close());
   let outside=false;drawer.addEventListener('pointerdown',e=>{outside=e.target===drawer;});drawer.addEventListener('click',e=>{if(outside&&e.target===drawer)drawer.close();outside=false;});
@@ -121,12 +149,25 @@ async function openDrawer(trigger) {
   document.querySelector('dialog[open]')?.close();
   if(!drawer) initDrawer();
   drawer.showModal();activeCatalog=null;drawer.querySelector('[data-drawer-items]').replaceChildren(make('p','','Загрузка…'));drawer.querySelector('[data-drawer-total]').textContent='—';
-  try {const data=await fetchCatalog();drawDrawer(data);} catch {drawDrawer(null);}
+  await refreshDrawer();
+}
+let drawerRevision = 0;
+async function refreshDrawer() {
+  const request = ++drawerRevision;
+  try {
+    const data = await fetchCartCatalog(shopping.get().cart);
+    if (request === drawerRevision && drawer?.open) {
+      activeCatalog = data;
+      drawDrawer(data);
+    }
+  } catch {
+    if (request === drawerRevision) drawDrawer(null);
+  }
 }
 export function initShoppingUI() {
   const live=make('div','shopping-sr-only');live.dataset.shoppingAnnouncement='';live.setAttribute('role','status');document.body.append(live);
   sync();
-  window.addEventListener('shopping:change',()=>{sync();if(drawer?.open)drawDrawer(activeCatalog);});
+  window.addEventListener('shopping:change',()=>{sync();if (drawer?.open) { if (activeCatalog) drawDrawer(activeCatalog); void refreshDrawer(); }});
   window.addEventListener('popstate',sync);
   // Same-document navigation between the two buyer pages only. All other routes use existing navigation.
   document.addEventListener('click',event=>{

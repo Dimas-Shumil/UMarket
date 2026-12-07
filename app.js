@@ -1,5 +1,5 @@
 import express from 'express';
-import { catalogPreview } from './services/catalog-preview.service.js';
+import { previewCatalog, publicCatalogRoutes } from './routes/public-catalog.routes.js';
 import pinoHttp from 'pino-http';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +12,7 @@ import { createErrorHandler, notFoundHandler } from './middleware/error-handler.
 
 const local = (relative) => fileURLToPath(new URL(relative, import.meta.url));
 
-export function createApp({ env, probe, logger = createLogger(env), rateLimitOptions, healthTimeoutMs, apiRouter }) {
+export function createApp({ env, probe, logger = createLogger(env), rateLimitOptions, healthTimeoutMs, apiRouter, catalog }) {
   if (typeof probe !== 'function') throw new TypeError('Database probe is required');
   const app = express();
   app.disable('x-powered-by');
@@ -37,12 +37,17 @@ export function createApp({ env, probe, logger = createLogger(env), rateLimitOpt
   app.use('/api', express.urlencoded({ extended: false, limit: '256kb', parameterLimit: 100 }));
   // Only wired routes are served; placeholders and private directories stay inaccessible.
   if (apiRouter) app.use('/api', apiRouter);
-  app.get('/api/catalog', (_req, res) => res.set('Cache-Control', 'no-store').json(catalogPreview(env)));
-  app.get('/api/catalog/:slug', (req, res) => {
-    const data = catalogPreview(env);
-    const product = data.products.find(p => p.slug === req.params.slug);
-    return res.set('Cache-Control', 'no-store').status(product ? 200 : 404).json({demo:data.demo, product:product ?? null, branches:data.branches});
-  });
+  const demo = env.NODE_ENV === 'development' && env.CATALOG_DEMO === true;
+  const unavailable = () => { throw new Error('Public catalog source is unavailable'); };
+  const source = demo ? previewCatalog(env) : catalog ?? { list: unavailable, detail: unavailable };
+  app.use(publicCatalogRoutes(source, local('./public/product.html')));
+  if (demo) {
+    app.get('/site/js/catalog-mode.js', (_req, res) => res.set('Cache-Control', 'no-store')
+      .type('js').send('export const demoCatalog = true;'));
+  } else {
+    app.get('/site/js/catalog-mode.js', (_req, res) => res.set('Cache-Control', 'no-store')
+      .sendFile(local('./site/js/catalog-mode.js')));
+  }
   const staticOptions = { dotfiles: 'deny', index: false, redirect: false };
   app.use('/site/css', express.static(local('./site/css/'), staticOptions));
   app.use('/site/js', express.static(local('./site/js/'), staticOptions));
@@ -72,10 +77,6 @@ export function createApp({ env, probe, logger = createLogger(env), rateLimitOpt
   app.get('/cookies', (_req, res) => res.sendFile(local('./public/cookies.html')));
   app.get('/delivery-terms', (_req, res) => res.redirect(301, '/delivery'));
   app.get('/cart', (_req, res) => res.sendFile(local('./public/cart.html')));
-  app.get('/product/:slug', (req, res) => {
-    const exists = catalogPreview(env).products.some(p => p.slug === req.params.slug);
-    res.status(exists ? 200 : 404).sendFile(local('./public/product.html'));
-  });
   app.use(notFoundHandler);
   app.use(createErrorHandler(logger));
   return app;

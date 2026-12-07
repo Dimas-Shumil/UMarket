@@ -23,12 +23,13 @@
     "scss:watch": "sass --watch --no-source-map --style=compressed site/scss/main.scss:site/css/main.min.css site/scss/cart.scss:site/css/cart.min.css site/scss/checkout.scss:site/css/checkout.min.css site/scss/account.scss:site/css/account.min.css site/scss/auth.scss:site/css/auth.min.css site/scss/information.scss:site/css/information.min.css",
     "css:watch": "npm run scss:watch",
     "check": "node scripts/check.mjs",
-    "test": "node --test tests/health-handler.test.mjs tests/health.test.mjs tests/core.test.mjs tests/database.test.mjs tests/catalog.test.mjs tests/shopping.test.mjs tests/checkout.test.mjs tests/checkout-route.test.mjs tests/checkout-security.test.mjs tests/account-ui.test.mjs tests/account-routes.test.mjs tests/information-ui.test.mjs tests/information-routes.test.mjs tests/auth.test.mjs",
+    "test": "node --test tests/health-handler.test.mjs tests/health.test.mjs tests/core.test.mjs tests/database.test.mjs tests/catalog.test.mjs tests/shopping.test.mjs tests/checkout.test.mjs tests/checkout-route.test.mjs tests/checkout-security.test.mjs tests/account-ui.test.mjs tests/account-routes.test.mjs tests/information-ui.test.mjs tests/information-routes.test.mjs tests/auth.test.mjs tests/catalog-public.test.mjs",
     "test:db": "node scripts/test-db.mjs",
     "security:audit": "npm audit",
     "pretest": "npm run scss",
     "test:unit": "node --test tests/health-handler.test.mjs",
-    "auth:local": "node scripts/auth-local.mjs"
+    "auth:local": "node scripts/auth-local.mjs",
+    "seed:catalog:local": "node scripts/seed-catalog-local.mjs"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.0",

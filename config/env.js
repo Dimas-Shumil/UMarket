@@ -25,6 +25,7 @@ const schema = z.object({
   APP_URL: origin.default('http://localhost:3000'),
   TRUST_PROXY: z.enum(['0', '1']).default('0').transform(Number),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  CATALOG_DEMO: z.enum(['0', '1']).default('0').transform(value => value === '1'),
   DATABASE_URL: pgUrl.optional(),
   TEST_DATABASE_URL: pgUrl.optional(),
 });

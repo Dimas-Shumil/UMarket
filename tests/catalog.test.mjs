@@ -7,7 +7,10 @@ import { catalogPreview, previewProducts } from '../services/catalog-preview.ser
 import { categories, selectProducts, safeCatalogReturn, catalogTabKey, catalogTabDestination } from '../site/js/catalog-model.js';
 const env = {NODE_ENV:'development',APP_URL:'http://localhost:3000',PORT:3000,TRUST_PROXY:0,LOG_LEVEL:'silent'};
 async function serve(t,mode='development') {
-  const server=createApp({env:{...env,NODE_ENV:mode,APP_URL:mode==='production'?'https://shop.example':env.APP_URL},probe:async()=>1}).listen(0,'127.0.0.1');
+  const server=createApp({env:{...env,NODE_ENV:mode,CATALOG_DEMO:true,APP_URL:mode==='production'?'https://shop.example':env.APP_URL},probe:async()=>1,catalog:{
+    list: () => ({ demo:false, ready:true, products:[], branches:[] }),
+    detail: () => ({ demo:false, product:null, branches:[], related:[], alternative:false }),
+  }}).listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(()=>new Promise(resolve=>{server.close(resolve);server.closeAllConnections();}));
   return path=>fetch('http://127.0.0.1:'+server.address().port+path);
@@ -28,7 +31,7 @@ test('fixtures and all fake prices and availability are unavailable outside deve
   for(const mode of ['production','test',undefined]){
     assert.deepEqual(catalogPreview({NODE_ENV:mode}),{demo:false,ready:false,products:[],branches:[]});
   }
-  const request=await serve(t,'production');const response=await request('/api/catalog');const data=await response.json();assert.deepEqual(data,{demo:false,ready:false,products:[],branches:[]});
+  const request=await serve(t,'production');const response=await request('/api/catalog');const data=await response.json();assert.deepEqual(data,{demo:false,ready:true,products:[],branches:[]});
   const product=await request('/api/catalog/honey-ring');assert.equal(product.status,404);assert.equal((await product.json()).product,null);assert.equal((await request('/product/honey-ring')).status,404);
   const home=await (await request('/')).text();assert.doesNotMatch(home,/href="\/product\//);
 });

@@ -1,3 +1,4 @@
+import { demoCatalog } from './catalog-mode.js';
 import {authRequest} from './auth-api.js';
 import {sections,orderStates,route,demoMode,accountUrl,createDemo,validateProfile,validateAddress} from './account-model.js';
 import {fetchCatalog,make} from './shopping-ui.js';
@@ -87,7 +88,7 @@ try{
   const context=await authRequest('context');
   if(context.email)await renderBuyer(context);
   else{
-    data=await fetchCatalog();enabled=data.demo===true&&data.ready===true;
+    if (demoCatalog) { data=await fetchCatalog();enabled=data.demo===true&&data.ready===true; }
     if(enabled)render();
     else{layout.hidden=true;status.replaceChildren(heading('Личный кабинет','h1'),actions(action('Войти','/login'),action('Зарегистрироваться','/register',false)),link('В каталог','/catalog'));}
   }

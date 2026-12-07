@@ -1,3 +1,4 @@
+import { demoCatalog } from './catalog-mode.js';
 import {fetchCatalog,make} from './shopping-ui.js';
 import {branches} from './branch-data.js';
 import {actionButton} from './button-motion.js';
@@ -8,6 +9,10 @@ export function validateFitting({product,branch,name,phone,consent},products) {
 export async function initFitting(){
   const host=document.querySelector('[data-fitting-form]'); if(!host)return;
   const status=document.querySelector('[data-fitting-status]');
+  if (!demoCatalog) {
+    status.textContent = 'Онлайн-запись на примерку пока недоступна.';
+    return;
+  }
   try {
     const data=await fetchCatalog();
     if(data.demo!==true||data.ready!==true||!data.products.length){status.textContent='Демонстрационная запись сейчас недоступна.';return;}

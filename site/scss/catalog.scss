@@ -127,3 +127,5 @@ html.is-page-leaving .shop-body {opacity:0;transform:translateY(12px);pointer-ev
 .shop-results.is-updating .shop-grid,
 .shop-results.is-updating [data-catalog-status] { transform: none; }
 @media (prefers-reduced-motion: reduce) { .shop-collections a, .shop-grid, [data-catalog-status] { transition: none; } }
+
+.shop-photo-placeholder { display:grid; height:100%; place-items:center; font-size:.875rem; color:var(--ink-muted); }

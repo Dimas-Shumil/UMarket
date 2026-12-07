@@ -1,7 +1,7 @@
 import {actionButton} from './button-motion.js';
 import {bindFavorite,bindCart} from './shopping-ui.js';
 import {productCard} from './product-card.js';
-import {categories,money,safeCatalogReturn} from './catalog-model.js';
+import {categories,money,safeCatalogReturn,productHref} from './catalog-model.js';
 const $=s=>document.querySelector(s), root=$('[data-product]'),status=$('[data-product-status]');
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
 const back=$('[data-product-back]');
@@ -17,15 +17,11 @@ back.addEventListener('click',e=>{
 });
 function section(title,content,open=false){const d=el('details','product-detail');d.open=open;d.append(el('summary','',title),content);return d;}
 function facts(entries){const dl=el('dl','product-facts');for(const [k,v] of entries){if(v==null||v==='')continue;dl.append(el('dt','',k),el('dd','',v));}return dl;}
-function renderRelated(current, catalog){
-  const host=$('[data-related]'), grid=$('[data-related-grid]');
-  if(!host || !grid || !catalog?.length) return;
-  const related=catalog
-    .filter(item=>item.slug!==current.slug && (item.category===current.category || item.collections?.some(value=>current.collections?.includes(value))))
-    .slice(0,4);
-  if(!related.length) return;
-  grid.replaceChildren(...related.map(p=>productCard(p)));
-  host.hidden=false;
+function renderRelated(related) {
+  const host = $('[data-related]'), grid = $('[data-related-grid]');
+  if (!host || !grid || !related?.length) return;
+  grid.replaceChildren(...related.map(product => productCard(product, back.pathname + back.search)));
+  host.hidden = false;
 }
 function render(product,branches,demo){
   document.title=product.name+' — Ювелирный Маркет';
@@ -41,6 +37,7 @@ function render(product,branches,demo){
     const img=el('img');
     img.src=url; img.alt=product.name+' — '+(product.photoLabels?.[i] ?? 'фото '+(i+1));
     if(i) img.loading='lazy';
+    img.addEventListener('error', () => { button.disabled = true; button.replaceChildren(el('span','shop-photo-placeholder','Фото недоступно')); }, { once: true });
     button.append(img);
     button.addEventListener('click',()=>{zoom.src=url; zoom.alt=img.alt; photoDialog.showModal();});
     gallery.append(button);
@@ -55,31 +52,49 @@ function render(product,branches,demo){
     const index=Math.round(gallery.scrollLeft/Math.max(1,gallery.clientWidth));
     [...dots.children].forEach((button,i)=>i===index?button.setAttribute('aria-current','true'):button.removeAttribute('aria-current'));
   },{passive:true});
-  media.append(gallery,dots,el('p','product-photo-note',product.photos.length>1?'Листайте галерею и открывайте фото крупнее.':'Сейчас доступен один кадр. Дополнительные фотографии добавляются по мере наполнения.'));
+  if (product.photos.length) media.append(gallery);
+  else {
+    const placeholder = el('div','product-photo');
+    placeholder.append(el('span','shop-photo-placeholder','Нет фото'));
+    media.append(placeholder);
+  }
+  if (product.photos.length > 1) media.append(dots, el('p','product-photo-note','Листайте галерею и открывайте фото крупнее.'));
   const info=el('div','product-info');
-  const cat=el('a','product-category',categories[product.category]);
-  cat.href='/catalog?category='+product.category;
+  const cat=el('a','product-category',product.categoryName || categories[product.category]);
+  cat.href='/catalog?category='+encodeURIComponent(product.category);
   info.append(cat,el('h1','',product.name),el('p','product-sku','Артикул: '+product.sku),el('p','product-price',product.price==null?'Цена уточняется':money(product.price)));
   if(product.condition==='used') info.append(el('p','product-used','Бывшее в употреблении'));
   const actions=el('div','product-actions');
   const buy=actionButton('В корзину',false); bindCart(buy,product);
   const fitting=actionButton('Записаться на примерку',true,'/fitting?product='+encodeURIComponent(product.slug));
-  actions.append(buy,fitting);
+  actions.append(buy);
+  if (demo) actions.append(fitting);
   const favorite=el('button','product-favorite','В избранное');
   favorite.type='button'; bindFavorite(favorite,product,true);
   actions.append(favorite);
-  info.append(actions,el('p','product-note','Корзина демонстрационная. Покупка и резервирование пока недоступны. Запись на примерку — демонстрация.'));
+  info.append(actions,el('p','product-note',demo ? 'Демонстрационная корзина и примерка.' : 'Корзина сохраняется в этом браузере. Оформление заказа пока недоступно.'));
   info.append(section('Характеристики',facts([
-    ['Металл',product.metal],['Цвет',product.color],['Проба',product.fineness],['Размер',product.size],['Вес',product.weight==null?null:product.weight+' г'],['Вставки',product.stones],['Состояние',product.condition==='used'?'Бывшее в употреблении':'Новое'],['Производитель',product.manufacturer],['Огранка',product.cut],
+    ['Металл',product.metal],['Цвет',product.color],['Проба',product.fineness],['Размер',product.size == null ? null : [product.size, product.sizeUnit].filter(Boolean).join(' ')],['Вес',product.weight==null?null:product.weight+' г'],['Вставки',product.stones],['Состояние',product.condition==='used'?'Бывшее в употреблении':'Новое'],['Производитель',product.manufacturer],['Огранка',product.cut],
   ]),true));
+  if (product.stoneDetails?.length) {
+    const details = el('div');
+    for (const stone of product.stoneDetails) details.append(facts([
+      ['Вставка', stone.kind], ['Количество', stone.quantity], ['Масса, кар.', stone.carats],
+      ['Огранка', stone.cut], ['Цвет', stone.color], ['Чистота', stone.clarity],
+    ]));
+    info.append(section('Вставки', details));
+  }
   if(product.condition==='used') info.append(section('Состояние и комплектность',facts([
     ['Состояние',product.conditionDescription||'Не указано'],['Дефекты',product.defects||'Не указаны'],['Комплектность',product.completeness||'Не указана'],
   ]),true));
   const avail=el('div','product-availability');
   if(product.branches.length){
-    for(const id of product.branches){const branch=branches.find(b=>b.id===id); if(branch) avail.append(el('p','',branch.name+' — тестовое наличие'));}
+    for(const id of product.branches){const branch=branches.find(b=>b.id===id); if (branch) {
+      avail.append(el('p','',branch.name + (demo ? ' — тестовое наличие' : ' — в наличии')));
+      if (!demo && branch.address && branch.name !== branch.address) avail.append(el('p','',[branch.city, branch.address].filter(Boolean).join(', ')));
+    }}
   } else avail.append(el('p','','Данные о наличии отсутствуют.'));
-  info.append(section('Наличие в магазинах',avail));
+  info.append(section('Наличие в магазинах',avail,!demo));
   if(product.description) info.append(section('Описание',el('p','',product.description)));
   if(product.documents?.length){const list=el('ul'); for(const doc of product.documents){list.append(el('li','',doc.title));} info.append(section('Документы',list));}
   const serviceLinks=el('div','product-actions'); for(const [label,href] of [['Доставка и оплата','/delivery'],['Гарантии и возвраты','/guarantees-returns']]) { const link=el('a','text-link',label); link.href=href; serviceLinks.append(link); } info.append(section('Доставка, оплата и возврат',serviceLinks));
@@ -87,23 +102,38 @@ function render(product,branches,demo){
   root.append(layout);
   status.hidden=true;
 }
-try{
-  const slug=location.pathname.split('/').filter(Boolean).at(-1);
-  const [productResponse,catalogResponse]=await Promise.all([
-    fetch('/api/catalog/'+encodeURIComponent(slug),{cache:'no-store'}),
-    fetch('/api/catalog',{cache:'no-store'}),
-  ]);
-  if(productResponse.status===404){
-    status.textContent='Изделие не найдено или ещё не опубликовано.';
-  } else {
-    if(!productResponse.ok) throw Error('product');
-    const data=await productResponse.json();
-    render(data.product,data.branches,data.demo);
-    if(catalogResponse.ok){
-      const catalogData=await catalogResponse.json();
-      renderRelated(data.product,catalogData.products);
+async function load() {
+  const slug = location.pathname.split('/').filter(Boolean).at(-1);
+  const item = new URLSearchParams(location.search).get('item');
+  const target = '/api/catalog/' + slug + (item !== null ? '?' + new URLSearchParams({ item }) : '');
+  status.hidden = false;
+  status.textContent = 'Загрузка изделия…';
+  try {
+    const response = await fetch(target, { cache: 'no-store' });
+    if (response.status === 404) {
+      const data = await response.json();
+      status.textContent = item !== null ? 'Выбранный экземпляр недоступен.' : 'Изделие не найдено или ещё не опубликовано.';
+      if (data.alternative) {
+        const link = el('a','text-link','Открыть доступный экземпляр');
+        link.href = productHref({ slug: decodeURIComponent(slug) }, back.pathname + back.search);
+        status.append(' ', link);
+      }
+      return;
     }
+    if (response.status === 400) {
+      status.textContent = 'Некорректная ссылка на изделие.';
+      return;
+    }
+    if (!response.ok) throw new Error('product');
+    const data = await response.json();
+    root.replaceChildren();
+    render(data.product,data.branches,data.demo);
+    renderRelated(data.related);
+  } catch {
+    const retry = actionButton('Повторить', false);
+    retry.addEventListener('click', load);
+    status.hidden = false;
+    status.replaceChildren('Не удалось загрузить изделие. ', retry);
   }
-}catch{
-  status.textContent='Не удалось загрузить изделие. Обновите страницу и попробуйте снова.';
 }
+load();

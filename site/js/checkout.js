@@ -1,3 +1,4 @@
+import { demoCatalog } from './catalog-mode.js';
 import {branches as storeDirectory} from './branch-data.js';
 import { shopping } from './shopping-state.js';
 import { make, fetchCatalog } from './shopping-ui.js';
@@ -14,7 +15,7 @@ const key=()=>JSON.stringify([...ids()].sort());
 const method=()=>form.querySelector('input[name="method"]:checked')?.value;
 const fields=['firstName','lastName','phone','email','branch','region','city','postal','street','house','apartment','comment','deliveryComment','consent'];
 let catalog, summary, accepted, changes=[], busy=false, loading=false, failed=false, complete=false, revision=0, cartKey=key(), attempted=false;
-try {accepted=readQuote(sessionStorage,ids());} catch {accepted=null;}
+if (demoCatalog) { try {accepted=readQuote(sessionStorage,ids());} catch {accepted=null;} }
 const submit=actionButton('Завершить демо-оформление',true);submit.type='submit';submit.disabled=true;$('[data-submit-host]').append(submit);
 const mobileSubmit=actionButton('Завершить демо-оформление',true);mobileSubmit.type='submit';mobileSubmit.disabled=true;$('[data-mobile-submit]').append(mobileSubmit);
 $('[data-complete-actions]').append(actionButton('Продолжить покупки',true,'/catalog'),actionButton('Вернуться в корзину',false,'/cart'));
@@ -79,6 +80,12 @@ function renderSummary(){
 }
 async function load(){
   if(complete)return;
+  if (!demoCatalog) {
+    showStatus();
+    showEmpty('Оформление заказа пока недоступно');
+    updateButtons();
+    return;
+  }
   const token=++revision;loading=true;failed=false;showStatus('Загрузка изделий…');updateButtons();
   try{
     const data=await fetchCatalog();if(token!==revision)return;
@@ -120,7 +127,7 @@ window.addEventListener('shopping:change',()=>{const next=key();if(next===cartKe
 function showPayment(){const [title,description]=paymentStates[field('paymentState').value];$('[data-payment-state]').replaceChildren(make('h3','',title),make('p','checkout-note',description));}
 field('paymentState').addEventListener('change',showPayment);showPayment();
 // Keep fixed mobile actions out of the way of the on-screen keyboard.
-const bar=$('[data-mobile-bar]');bar.hidden=false;
+const bar=$('[data-mobile-bar]');bar.hidden=!demoCatalog;
 function updateKeyboard(){const el=document.activeElement;const typing=form.contains(el)&&el.matches('input:not([type="radio"]):not([type="checkbox"]),textarea');const shrunk=window.visualViewport&&window.innerHeight-window.visualViewport.height>120;document.body.classList.toggle('checkout-keyboard',Boolean(typing||shrunk));}
 form.addEventListener('focusin',updateKeyboard);form.addEventListener('focusout',()=>requestAnimationFrame(updateKeyboard));window.visualViewport?.addEventListener('resize',updateKeyboard);
 // Do not retain contact data when a browser restores this document from history.

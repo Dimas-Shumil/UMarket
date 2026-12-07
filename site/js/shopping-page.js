@@ -1,11 +1,12 @@
 import {shopping,cartSummary} from './shopping-state.js';
-import {make,fetchCatalog,bindCart,itemRow} from './shopping-ui.js';
+import {make,fetchCatalog,fetchCartCatalog,bindCart,itemRow} from './shopping-ui.js';
 import {productCard} from './product-card.js';
 import {actionButton} from './button-motion.js';
 import {saveQuote} from './checkout-model.js';
 import {money} from './catalog-model.js';
 const root=document.querySelector('[data-shopping-page]');
-let catalog=null,failed=false;
+let catalog=null,failed=false,revision=0;
+let requestedCart = '';
 const current=()=>location.pathname==='/cart'?'cart':'favorites';
 function link(text,href,cls='text-link') {const a=make('a',cls,text);a.href=href;return a;}
 function empty(kind) {
@@ -35,17 +36,34 @@ function render() {
   const cost=make('p','shopping-total');cost.append(make('span','','Изделия к оформлению'),make('strong','',money(total)));summary.append(cost);
   const delivery=make('p','shopping-total shopping-meta');delivery.append(make('span','','Доставка'),make('span','','При оформлении'));summary.append(delivery);
   const result=make('p','shopping-total shopping-total--final');result.append(make('span','','Итого за изделия'),make('strong','',money(total)));summary.append(result);
-  if(blocked)summary.append(make('p','shopping-unavailable','Удалите недоступные изделия, чтобы продолжить.'));
+  if(blocked)summary.append(make('p','shopping-unavailable','Некоторые экземпляры недоступны.'));
   const allowed=catalog.demo===true&&catalog.ready===true&&!blocked&&items.length>0;
   const checkout=actionButton('Оформить заказ',true,allowed?'/checkout':null);if(!allowed)checkout.disabled=true;
   if(allowed)checkout.addEventListener('click',()=>{try{saveQuote(sessionStorage,{items,total,blocked});}catch{}});
-  summary.append(checkout,make('p','shopping-meta','Демонстрационное оформление без регистрации. Оплата не производится.'),make('p','shopping-meta','Доставка по России · Самовывоз'));
+  summary.append(checkout,make('p','shopping-meta',catalog.demo ? 'Демонстрационное оформление без регистрации. Оплата не производится.' : 'Оформление заказа пока недоступно.'),make('p','shopping-meta','Доставка по России · Самовывоз'));
   layout.append(list,summary);root.append(layout,link('Продолжить покупки','/catalog'));
 }
-async function load(){failed=false;catalog=null;render();try{catalog=await fetchCatalog();}catch{failed=true;}render();}
-function navigate(){render();window.scrollTo({top:0,behavior:'instant'});root.querySelector('h1')?.setAttribute('tabindex','-1');root.querySelector('h1')?.focus({preventScroll:true});}
+async function load() {
+  const request = ++revision;
+  const kind = current(), ids = shopping.get().cart;
+  requestedCart = JSON.stringify(ids);
+  failed = false;
+  catalog = null;
+  render();
+  try {
+    const data = await (kind === 'cart' ? fetchCartCatalog(ids) : fetchCatalog());
+    if (request !== revision) return;
+    catalog = data;
+  } catch {
+    if (request !== revision) return;
+    failed = true;
+  }
+  render();
+}
+function navigate(){void load();window.scrollTo({top:0,behavior:'instant'});root.querySelector('h1')?.setAttribute('tabindex','-1');root.querySelector('h1')?.focus({preventScroll:true});}
 window.addEventListener('shopping:change',()=>{
  const focused=document.activeElement;const inside=root.contains(focused);const id=focused?.dataset.favoriteId||focused?.dataset.cartId;const attr=focused?.dataset.favoriteId?'favoriteId':'cartId';
- render();
+ if (current() === 'cart' && requestedCart !== JSON.stringify(shopping.get().cart)) void load();
+ else render();
  if(inside){const next=id?[...root.querySelectorAll('[data-favorite-id],[data-cart-id]')].find(el=>el.dataset[attr]===id):null;const target=next||root.querySelector('.shopping-tabs [aria-current]');target?.focus({preventScroll:true});}
 });window.addEventListener('shopping:navigate',navigate);window.addEventListener('popstate',navigate);load();

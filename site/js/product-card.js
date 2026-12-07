@@ -1,19 +1,22 @@
-import {money} from './catalog-model.js';
+import {money, productHref} from './catalog-model.js';
 import {bindFavorite} from './shopping-ui.js';
 const create=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
-export function productCard(product){
+export function productCard(product, from = location.pathname + location.search){
   const article=create('article','shop-card');
   const a=create('a','shop-card-link');
-  const ret=location.pathname+location.search;
-  a.href='/product/'+encodeURIComponent(product.slug)+'?from='+encodeURIComponent(ret);
+  a.href = productHref(product, from);
   const visual=create('div','shop-card-image');
   const frames=product.cardPhotos?.length?product.cardPhotos:product.photos;
-  const img=create('img');
-  img.src=frames[0]; img.alt=product.name; img.loading='lazy'; img.decoding='async';
-  visual.append(img);
+  if (frames[0]) {
+    const img=create('img');
+    img.src=frames[0]; img.alt=product.name; img.loading='lazy'; img.decoding='async';
+    img.addEventListener('error', () => { visual.classList.remove('has-alt'); visual.replaceChildren(create('span','shop-photo-placeholder','Нет фото')); }, { once: true });
+    visual.append(img);
+  } else visual.append(create('span','shop-photo-placeholder','Нет фото'));
   if(frames[1]){
     const second=create('img','shop-card-alt');
     second.src=frames[1]; second.alt=''; second.loading='lazy'; second.decoding='async';
+    second.addEventListener('error', () => { second.remove(); visual.classList.remove('has-alt'); }, { once: true });
     visual.append(second);
     visual.classList.add('has-alt');
   }
