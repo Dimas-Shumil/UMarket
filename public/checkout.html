@@ -34,10 +34,10 @@
       </details>
         <a href="/collections">Коллекции</a>
         <a href="/gifts">Подарки</a>
-        <button type="button" data-topic="installments" aria-haspopup="dialog">Рассрочка</button>
+        <a href="/installments">Рассрочка</a>
     </nav>
     <nav class="store-header__trade" aria-label="Сервисы магазина">
-        <button type="button" data-topic="exchange" aria-haspopup="dialog"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#repeat"></use></svg>Скупка и обмен</button>
+        <a href="/exchange"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#repeat"></use></svg>Скупка и обмен</a>
         <a href="https://lombard-market.ru/" rel="noreferrer"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#gem"></use></svg>Ломбард</a>
     </nav>
     <div class="store-header__actions">
@@ -98,8 +98,8 @@
           </fieldset>
           <fieldset class="checkout-section">
             <legend>Способ оплаты</legend>
-            <p class="checkout-payment"><span aria-hidden="true" class="checkout-radio-dot"></span> Онлайн-оплата (демо)</p>
-            <p class="checkout-note">Платёжный сервис не подключён. Банковские данные не требуются.</p>
+            <label class="checkout-control">Способ оплаты (демо)<select id="paymentMethod"><option value="card-online">Банковская карта онлайн</option><option value="sbp">СБП</option><option value="cash" data-pickup-only="true">Наличные при самовывозе</option><option value="card-pickup" data-pickup-only="true">Карта при самовывозе</option></select></label>
+            <p class="checkout-note">Платёжный сервис не подключён. Онлайн-оплата возможна в будущем только после подтверждения наличия и резерва сотрудником. При доставке предусмотрена полная предоплата; при самовывозе — карта или наличные. Банковские данные не требуются.</p>
           </fieldset>
           <fieldset class="checkout-section">
             <legend>Комментарий к заказу</legend>
@@ -111,12 +111,13 @@
           <div class="checkout-items" data-checkout-items></div>
           <p class="checkout-total"><span>Количество изделий</span><span data-count></span></p>
           <p class="checkout-total"><span>Стоимость изделий</span><strong data-subtotal></strong></p>
-          <p class="checkout-total"><span data-delivery-label>Самовывоз / перемещение</span><span>Не рассчитано</span></p>
+          <p class="checkout-total"><span data-delivery-label>Самовывоз / перемещение</span><span data-delivery-cost>Не рассчитано</span></p>
           <p class="checkout-total checkout-final"><span>Предварительный итог</span><strong data-total></strong></p>
           <div data-price-warning class="checkout-warning" hidden><p>Стоимость изделий изменилась. Проверьте новые цены.</p><ul data-price-list></ul><button type="button" class="text-link" data-accept-price>Подтвердить новую стоимость</button></div>
           <p data-blocked class="checkout-warning" hidden></p>
-          <label class="checkout-consent"><input type="checkbox" id="consent" required><span>Подтверждаю согласие на обработку данных для демонстрационного сценария. Данные не отправляются и не сохраняются сайтом.<small id="consent-error"></small></span></label>
-          <button type="button" class="text-link checkout-privacy" data-topic="privacy" aria-haspopup="dialog">О политике конфиденциальности</button>
+          <label class="checkout-consent"><input type="checkbox" id="consent" required><span>Понимаю, что это демонстрация. Не ввожу реальные данные.<small id="consent-error"></small></span></label>
+          <a class="text-link checkout-privacy" href="/privacy-policy">О политике конфиденциальности</a>
+          <p class="checkout-note">Проекты документов: <a class="text-link" href="/offer">оферта</a>, <a class="text-link" href="/personal-data-consent">согласие на обработку данных</a>. Демонстрация не означает их принятия.</p>
           <div data-submit-host></div>
           <p class="checkout-note">Деньги не списываются. Изделия не резервируются.</p>
           <a href="/cart" class="text-link">Изменить состав корзины</a>
@@ -140,16 +141,22 @@
       </nav>
       <nav aria-label="Покупателям">
         <h2>Покупателям</h2>
-        <button type="button" data-topic="delivery" aria-haspopup="dialog">Доставка и самовывоз</button>
-        <button type="button" data-topic="guarantees" aria-haspopup="dialog">Гарантии и возврат</button>
-        <button type="button" data-topic="installments" aria-haspopup="dialog">Рассрочка</button>
-        <button type="button" data-topic="stores" aria-haspopup="dialog">Магазины</button>
+        <a href="/delivery">Доставка и самовывоз</a>
+        <a href="/guarantees-returns">Гарантии и возврат</a>
+        <a href="/installments">Рассрочка</a>
+        <a href="/stores">Магазины</a>
+        <a href="/fitting">Бесплатная примерка</a>
         <a href="/#consultation">Персональная консультация</a>
+        <a href="/about">О компании</a>
+        <a href="/contacts">Контакты</a>
       </nav>
       <nav aria-label="Юридические документы">
         <h2>Документы</h2>
-        <button type="button" data-topic="privacy" aria-haspopup="dialog">Политика конфиденциальности</button>
-        <button type="button" data-topic="offer" aria-haspopup="dialog">Публичная оферта</button>
+        <a href="/privacy-policy">Политика обработки персональных данных</a>
+        <a href="/offer">Публичная оферта</a>
+        <a href="/personal-data-consent">Согласие на обработку данных</a>
+        <a href="/marketing-consent">Согласие на рассылки</a>
+        <a href="/cookies">Cookies и локальное хранение</a>
       </nav>
     </div>
   </footer>
@@ -170,12 +177,15 @@
       <form method="dialog"><button class="icon-button" aria-label="Закрыть"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#x"></use></svg></button></form>
     </div>
     <nav class="dialog__links" aria-label="Разделы магазина">
+        <a href="/stores">Магазины</a>
+        <a href="/fitting">Бесплатная примерка</a>
+        <a href="/contacts">Контакты</a>
         <a href="/">Главная</a>
         <a href="/catalog">Каталог</a>
         <a href="/collections">Коллекции</a>
         <a href="/gifts">Подарки</a>
-        <button type="button" data-topic="installments" aria-haspopup="dialog">Рассрочка</button>
-        <button type="button" data-topic="exchange" aria-haspopup="dialog"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#repeat"></use></svg>Скупка и обмен</button>
+        <a href="/installments">Рассрочка</a>
+        <a href="/exchange"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#repeat"></use></svg>Скупка и обмен</a>
         <a href="https://lombard-market.ru/" rel="noreferrer"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#gem"></use></svg>Ломбард</a>
     </nav>
     <div class="menu-sheet__footer">
@@ -239,7 +249,8 @@
   <dialog class="dialog" id="dialog-consultation" aria-labelledby="consultation-dialog-title">
     <div class="dialog__header">
       <h2 id="consultation-dialog-title">Персональная консультация</h2>
-      <form method="dialog"><button class="icon-button" aria-label="Закрыть"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#x"></use></svg></button></form>
+      <form method="dialog"><button class="icon-button" aria-label="Закрыть"><svg class="icon" aria-hidden="true" focusable="false"><use href="/site/icons/home.svg#x"></use></svg></button><p><a class="text-link" href="/personal-data-consent">Проект согласия на обработку данных</a></p>
+    </form>
     </div>
     <form method="dialog" class="dialog__form" data-demo-form="consultation" autocomplete="off">
       <p class="dialog__note">Демонстрационная форма. Введённые данные остаются на этой странице.</p>

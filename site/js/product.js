@@ -63,12 +63,12 @@ function render(product,branches,demo){
   if(product.condition==='used') info.append(el('p','product-used','Бывшее в употреблении'));
   const actions=el('div','product-actions');
   const buy=actionButton('В корзину',false); bindCart(buy,product);
-  const fitting=actionButton('Записаться на примерку',true); fitting.disabled=true;
+  const fitting=actionButton('Записаться на примерку',true,'/fitting?product='+encodeURIComponent(product.slug));
   actions.append(buy,fitting);
   const favorite=el('button','product-favorite','В избранное');
   favorite.type='button'; bindFavorite(favorite,product,true);
   actions.append(favorite);
-  info.append(actions,el('p','product-note','Корзина демонстрационная. Покупка, резервирование и запись на примерку пока недоступны.'));
+  info.append(actions,el('p','product-note','Корзина демонстрационная. Покупка и резервирование пока недоступны. Запись на примерку — демонстрация.'));
   info.append(section('Характеристики',facts([
     ['Металл',product.metal],['Цвет',product.color],['Проба',product.fineness],['Размер',product.size],['Вес',product.weight==null?null:product.weight+' г'],['Вставки',product.stones],['Состояние',product.condition==='used'?'Бывшее в употреблении':'Новое'],['Производитель',product.manufacturer],['Огранка',product.cut],
   ]),true));
@@ -82,7 +82,7 @@ function render(product,branches,demo){
   info.append(section('Наличие в магазинах',avail));
   if(product.description) info.append(section('Описание',el('p','',product.description)));
   if(product.documents?.length){const list=el('ul'); for(const doc of product.documents){list.append(el('li','',doc.title));} info.append(section('Документы',list));}
-  info.append(section('Доставка, оплата и возврат',el('p','','Условия будут опубликованы перед запуском магазина.')));
+  const serviceLinks=el('div','product-actions'); for(const [label,href] of [['Доставка и оплата','/delivery'],['Гарантии и возвраты','/guarantees-returns']]) { const link=el('a','text-link',label); link.href=href; serviceLinks.append(link); } info.append(section('Доставка, оплата и возврат',serviceLinks));
   layout.append(media,info);
   root.append(layout);
   status.hidden=true;

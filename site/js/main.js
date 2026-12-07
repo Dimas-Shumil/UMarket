@@ -201,13 +201,13 @@ const mobileHome = mobileNav.querySelector('a[aria-label="Главная"]');
 const mobileCatalog = mobileNav.querySelector('a[aria-label="Каталог"]');
 function updateMobileNavigation() {
   const inShopping = ['/favorites','/cart','/checkout'].includes(location.pathname);
-  const inCatalog = location.pathname !== '/' && location.pathname !== '/index.html' || location.hash === '#catalog' || location.hash.startsWith('#category-');
+  const inCatalog = ['/catalog','/collections','/exclusive','/history','/gifts'].includes(location.pathname) || location.pathname.startsWith('/product/') || location.hash === '#catalog' || location.hash.startsWith('#category-');
   mobileHome.removeAttribute('aria-current'); mobileCatalog.removeAttribute('aria-current');
   const accountLink = mobileNav.querySelector('[data-account-nav]');
   const inAccount = /^\/account(?:\/|$)/.test(location.pathname) || ['/login','/register','/forgot-password','/reset-password','/verify-contact'].includes(location.pathname);
   accountLink?.removeAttribute('aria-current');
   if(inAccount) accountLink?.setAttribute('aria-current','page');
-  else if(!inShopping) (inCatalog ? mobileCatalog : mobileHome).setAttribute('aria-current','page');
+  else if(!inShopping && (inCatalog || ['/', '/index.html'].includes(location.pathname))) (inCatalog ? mobileCatalog : mobileHome).setAttribute('aria-current','page');
 }
 window.addEventListener('hashchange', updateMobileNavigation);
 window.addEventListener('popstate', updateMobileNavigation);

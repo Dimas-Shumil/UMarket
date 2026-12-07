@@ -56,6 +56,21 @@ export function createApp({ env, probe, logger = createLogger(env), rateLimitOpt
   // Stage 04.3: read-only shell; no sessions, persistence or auth endpoints.
   app.get(['/account', '/account/orders', '/account/orders/:id', '/account/collection', '/account/collection/:id', '/account/fittings', '/account/profile', '/account/addresses', '/account/documents', '/account/notifications', '/account/settings'], (_req, res) => res.set('Cache-Control', 'no-store').sendFile(local('./public/account/index.html')));
   app.get(['/login', '/register', '/forgot-password', '/reset-password', '/verify-contact'], (_req, res) => res.set('Cache-Control', 'no-store').sendFile(local('./public/login.html')));
+  // Stage 04.4: read-only informational pages; no public form submissions.
+  app.get('/about', (_req, res) => res.sendFile(local('./public/about.html')));
+  app.get('/stores', (_req, res) => res.sendFile(local('./public/stores.html')));
+  app.get('/contacts', (_req, res) => res.sendFile(local('./public/contacts.html')));
+  app.get('/delivery', (_req, res) => res.sendFile(local('./public/delivery.html')));
+  app.get('/guarantees-returns', (_req, res) => res.sendFile(local('./public/guarantees-returns.html')));
+  app.get('/fitting', (_req, res) => res.sendFile(local('./public/fitting.html')));
+  app.get('/installments', (_req, res) => res.sendFile(local('./public/installments.html')));
+  app.get('/exchange', (_req, res) => res.sendFile(local('./public/exchange.html')));
+  app.get('/privacy-policy', (_req, res) => res.sendFile(local('./public/privacy-policy.html')));
+  app.get('/personal-data-consent', (_req, res) => res.sendFile(local('./public/personal-data-consent.html')));
+  app.get('/offer', (_req, res) => res.sendFile(local('./public/offer.html')));
+  app.get('/marketing-consent', (_req, res) => res.sendFile(local('./public/marketing-consent.html')));
+  app.get('/cookies', (_req, res) => res.sendFile(local('./public/cookies.html')));
+  app.get('/delivery-terms', (_req, res) => res.redirect(301, '/delivery'));
   app.get('/cart', (_req, res) => res.sendFile(local('./public/cart.html')));
   app.get('/product/:slug', (req, res) => {
     const exists = catalogPreview(env).products.some(p => p.slug === req.params.slug);

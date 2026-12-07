@@ -1,3 +1,4 @@
+import {branches as storeDirectory} from '../site/js/branch-data.js';
 // Stage 03: illustrative fixtures only. No database or purchasing side effects.
 export const categories = {rings:'Кольца',earrings:'Серьги',necklaces:'Колье',pendants:'Подвесы',bracelets:'Браслеты',chains:'Цепи',brooches:'Броши',watches:'Часы',diamonds:'Бриллианты'};
 const image = (path) => '/site/images/' + path + '.webp';
@@ -67,7 +68,7 @@ export const previewProducts = [
     branches: index % 3 === 0 ? ['demo-1'] : index % 3 === 1 ? ['demo-2'] : [],
   };
 });
-export const previewBranches = [{id:'demo-1',name:'Тестовый филиал 1'},{id:'demo-2',name:'Тестовый филиал 2'},{id:'demo-3',name:'Тестовый филиал 3'},{id:'demo-4',name:'Тестовый филиал 4'}];
+export const previewBranches = storeDirectory.map(({id,name}) => ({id,name: name + " (демо)"}));
 export function catalogPreview(env) {
   const enabled=env.NODE_ENV==='development';
   return {demo:enabled,ready:enabled,products:enabled?previewProducts:[],branches:enabled?previewBranches:[]};

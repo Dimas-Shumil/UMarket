@@ -1,3 +1,4 @@
+import {branches as storeDirectory} from './branch-data.js';
 import { shopping } from './shopping-state.js';
 import { make, fetchCatalog } from './shopping-ui.js';
 import { money } from './catalog-model.js';
@@ -53,8 +54,13 @@ function renderMethod(){
   for(const el of $('[data-delivery]').querySelectorAll('input,select,textarea'))el.disabled=pickup;
   text('[data-delivery-label]',pickup?'Самовывоз / перемещение':'Доставка');
   const branch=catalog?.branches.find(b=>b.id===field('branch').value);
-  text('[data-branch-address]',branch?'Адрес и режим работы не предоставлены.':'');
-  if(branch&&summary){const p=pickupPlan(summary.items,branch.id);text('[data-branch-plan]',`В выбранном филиале: ${p.here} из ${summary.items.length}.`+(p.elsewhere?` Потребуется перемещение: ${p.elsewhere}. Возможность, сроки и стоимость уточняются.`:'')+(p.unavailable?' Есть недоступные изделия.':''));}else text('[data-branch-plan]','');
+  const store=storeDirectory.find(b=>b.id===branch?.id);
+  text('[data-branch-address]',store?`${store.city}, ${store.name} · ${store.hours}. Наличие демонстрационное.`:'');
+  text('[data-delivery-cost]',pickup?'Бесплатно':'Не рассчитано');
+  const payment=field('paymentMethod');
+  for(const option of payment.options)if(option.dataset.pickupOnly)option.disabled=!pickup;
+  if(payment.selectedOptions[0]?.disabled)payment.value='card-online';
+  if(branch&&summary){const p=pickupPlan(summary.items,branch.id);text('[data-branch-plan]',`В выбранном филиале: ${p.here} из ${summary.items.length}.`+(p.elsewhere?` Потребуется перемещение: ${p.elsewhere}. Перемещение бесплатно; возможность и сроки уточняются.`:'')+(p.unavailable?' Есть недоступные изделия.':''));}else text('[data-branch-plan]','');
 }
 function renderSummary(){
   summary=checkoutSummary(ids(),catalog);
