@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Сотрудники — Ювелирный Маркет</title>
+  <link rel="stylesheet" href="/site/css/admin.min.css">
+  <script type="module" src="/site/js/admin-employees.js"></script>
+</head>
+<body class="admin-dashboard" data-admin-page="employees">
+  <header class="topbar">
+    <div class="brand"><strong>Ювелирный Маркет</strong><span>Управление магазином</span></div>
+    <div class="identity"><strong data-admin-email></strong><span>Владелец</span></div>
+  </header>
+  <div class="workspace">
+    <aside class="sidebar" aria-label="Навигация">
+      <a href="/admin">Обзор</a><a href="/admin/employees" aria-current="page">Сотрудники</a>
+      <button type="button" class="subtle" data-admin-logout disabled>Выйти</button>
+    </aside>
+    <main class="dashboard-content employees-content">
+      <div class="section-heading"><div><h1>Сотрудники</h1><p class="muted">Управление персоналом и правами доступа</p></div><button type="button" data-create disabled>+ Добавить сотрудника</button></div>
+      <p class="notice" role="status" data-admin-status>Загрузка…</p>
+      <section data-admin-content hidden>
+        <div class="metrics staff-metrics">
+          <div class="panel metric"><span class="muted">Всего сотрудников</span><strong data-metric="all"></strong></div>
+          <div class="panel metric"><span class="muted">Активные</span><strong data-metric="active"></strong></div>
+          <div class="panel metric"><span class="muted">Ожидают активации</span><strong data-metric="pending"></strong></div>
+          <div class="panel metric"><span class="muted">Отключённые</span><strong data-metric="disabled"></strong></div>
+        </div>
+        <form class="staff-filters panel" data-filters>
+          <label>Поиск<input name="q" type="search" maxlength="254" placeholder="Имя или email"></label>
+          <label>Роль<select name="role"><option value="">Все роли</option><option value="OWNER">Владелец</option><option value="MANAGER">Управляющий</option><option value="STAFF">Сотрудник</option></select></label>
+          <label>Филиал<select name="branchId"><option value="">Все филиалы</option></select></label>
+          <label>Статус<select name="status"><option value="">Все статусы</option><option value="ACTIVE">Активен</option><option value="PENDING">Ожидает активации</option><option value="DISABLED">Отключён</option></select></label>
+          <button type="submit" class="subtle">Найти</button><button type="reset" class="subtle">Сбросить</button>
+        </form>
+        <div class="panel staff-results" aria-busy="false" data-results>
+          <p class="muted" data-empty hidden>По вашему запросу сотрудники не найдены.</p>
+          <ul class="branch-list" data-employees></ul>
+          <div class="pagination" data-pagination hidden><button type="button" class="subtle" data-prev>Назад</button><span class="muted" data-page></span><button type="button" class="subtle" data-next>Далее</button></div>
+        </div>
+      </section>
+      <noscript>Для работы необходимо включить JavaScript.</noscript>
+    </main>
+  </div>
+  <dialog class="staff-dialog" data-editor aria-labelledby="employee-title">
+    <div class="section-heading"><h2 id="employee-title" data-editor-title>Сотрудник</h2><button type="button" class="subtle" data-close aria-label="Закрыть">Закрыть</button></div>
+    <p class="muted" data-employee-state></p>
+    <p class="notice" role="status" data-editor-status></p>
+    <form data-profile-form method="post">
+      <div class="staff-fields"><label>Имя<input name="firstName" maxlength="100" required autocomplete="off"></label><label>Фамилия<input name="lastName" maxlength="100" required autocomplete="off"></label></div>
+      <label>Email<input name="email" type="email" maxlength="254" required autocomplete="off"></label>
+      <label>Роль<select name="role"><option value="STAFF">Сотрудник</option><option value="MANAGER">Управляющий</option><option value="OWNER">Владелец</option></select></label>
+      <p class="muted" data-role-note hidden>Владелец имеет доступ ко всем активным филиалам. При повышении индивидуальные назначения удаляются.</p>
+      <fieldset data-create-branches><legend>Назначенные филиалы</legend><div class="branch-options" data-branch-options></div><p class="muted" data-no-branches>Нет активных филиалов.</p></fieldset>
+      <label data-profile-password hidden>Ваш текущий пароль<input name="currentPassword" type="password" maxlength="128" autocomplete="current-password" disabled></label>
+      <button type="submit" data-save-profile>Сохранить</button>
+    </form>
+    <form data-branches-form method="post" hidden>
+      <fieldset><legend>Назначенные филиалы</legend><div class="branch-options" data-edit-branch-options></div><p class="muted" data-branch-note></p></fieldset>
+      <button type="submit" class="subtle">Сохранить назначения</button>
+    </form>
+    <section class="staff-actions" data-access hidden>
+      <h2>Безопасность и доступ</h2>
+      <p class="muted" data-access-note></p>
+      <button type="button" class="subtle" data-action="invite">Отправить приглашение повторно</button>
+      <button type="button" class="subtle" data-action="reset-password">Отправить ссылку восстановления</button>
+      <button type="button" class="subtle" data-action="revoke-sessions">Завершить рабочие сессии</button>
+      <button type="button" class="danger-button" data-action="disable">Отключить сотрудника</button>
+      <button type="button" class="subtle" data-action="activate">Активировать сотрудника</button>
+      <button type="button" class="danger-button" data-action="delete">Удалить сотрудника</button>
+    </section>
+    <form data-confirm-form method="post" hidden>
+      <h2 data-confirm-title>Подтверждение действия</h2><p class="muted" data-confirm-description></p>
+      <label data-confirm-password hidden>Ваш текущий пароль<input name="currentPassword" type="password" maxlength="128" autocomplete="current-password" disabled></label>
+      <div class="staff-fields"><button type="button" class="subtle" data-cancel-action>Отмена</button><button type="submit" data-confirm-submit>Подтвердить</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

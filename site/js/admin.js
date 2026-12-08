@@ -49,6 +49,7 @@ async function dashboard() {
     const me = await request('/me'), { branches } = await request('/branches');
     find('[data-admin-email]').textContent = me.email;
     find('[data-admin-role]').textContent = me.role;
+    find('[data-owner-link]').hidden = me.role !== 'OWNER';
     find('[data-role-label]').textContent = roleNames[me.role] || me.role;
     find('[data-branch-count]').textContent = String(branches.length);
     find('[data-empty]').hidden = branches.length !== 0;
@@ -90,4 +91,5 @@ async function dashboard() {
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 }
 if (document.body.dataset.adminPage === 'login') void login();
-else void dashboard();
+else if (document.body.dataset.adminPage === 'dashboard') void dashboard();
+export { request, context, goLogin, roleNames };

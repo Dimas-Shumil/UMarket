@@ -6,6 +6,7 @@ import { adminAuth } from '../middleware/admin-auth.js';
 import { adminService } from '../services/admin.service.js';
 import { authService, reject } from '../services/auth.service.js';
 import { active } from '../services/account-session.service.js';
+import { attachStaff } from './admin-staff.routes.js';
 
 const loginInput = z.strictObject({ email: z.string().trim().toLowerCase().max(254).email(), password: z.string().min(1).max(128) });
 const file = name => fileURLToPath(new URL('../admin-pages/' + name + '.html', import.meta.url));
@@ -37,6 +38,14 @@ export function adminRoutes(db, security, env) {
     if (!z.string().uuid().safeParse(req.params.id).success) reject(404);
     res.json(await service.branch(req.employee, req.params.id));
   });
+  attachStaff(api, db, security, guard, limit);
+  pages.get('/employees', guard.load, async (req, res) => {
+    const employee = await guard.employee(req);
+    if (!employee) { guard.clear(res); return res.redirect('/admin/login'); }
+    if (employee.role !== 'OWNER') reject(403);
+    res.sendFile(file('employees'));
+  });
+  for (const page of ['accept-invitation','reset-password','forgot-password']) pages.get('/' + page, guard.load, (_req, res) => res.sendFile(file(page)));
   pages.get('/login', guard.load, async (req, res) => {
     if (await guard.employee(req)) return res.redirect('/admin');
     res.sendFile(file('login'));

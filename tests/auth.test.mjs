@@ -16,5 +16,5 @@ test('outbox payload is authenticated and SMTP requires TLS in production', () =
   assert.equal(crypt.open(payload).secret, '123456');
   assert.throws(() => security('cd'.repeat(32)).open(payload));
   assert.throws(() => security(''));
-  assert.equal(smtpSettings({ NODE_ENV:'production' },{ SMTP_HOST:'smtp.example',MAIL_FROM:'mail@example.test' }).requireTLS,true);
+  assert.equal(smtpSettings({ NODE_ENV:'production' },{ SMTP_HOST:'smtp.example',SMTP_PORT:'587',SMTP_SECURE:'false',SMTP_USER:'mail@example.test',SMTP_PASS:'test-only' }).requireTLS,true);
 });

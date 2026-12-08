@@ -53,8 +53,8 @@ export function authService(db, security) {
     async request(email, purpose, sessionId) {
       await db.$transaction(async tx => {
         await lockEmail(tx, email);
-        const user = await tx.user.findUnique({ where: { emailKey: email } });
-        if (user?.status === (purpose === 'VERIFY_EMAIL' ? 'PENDING' : 'ACTIVE')) await enqueue(tx, security, user, purpose, { browser: security.digest('registration', sessionId) });
+        const user = await tx.user.findUnique({ where: { emailKey: email }, include: { profile: true } });
+        if (user?.profile && user.status === (purpose === 'VERIFY_EMAIL' ? 'PENDING' : 'ACTIVE')) await enqueue(tx, security, user, purpose, { browser: security.digest('registration', sessionId) });
       });
     },
     async consume({ email, id, secret, password }, sessionId) {
@@ -65,7 +65,7 @@ export function authService(db, security) {
       return db.$transaction(async tx => {
         await lockEmail(tx, key);
         const challenge = await tx.authChallenge.findFirst({ where: { ...(id ? { id } : {}), purpose, consumedAt: null,
-          attempts: { lt: 5 }, expiresAt: { gt: new Date() }, user: { emailKey: key, status: id ? 'ACTIVE' : 'PENDING' } },
+          attempts: { lt: 5 }, expiresAt: { gt: new Date() }, user: { emailKey: key, status: id ? 'ACTIVE' : 'PENDING', profile: { isNot: null } } },
           orderBy: { createdAt: 'desc' } });
         if (!challenge) return false;
         const [digest, browser, stagedHash] = challenge.secretDigest.split('|');
@@ -77,7 +77,10 @@ export function authService(db, security) {
         const now = new Date();
         await tx.authChallenge.update({ where: { id: challenge.id }, data: { consumedAt: now, secretDigest: 'consumed' } });
         await tx.user.update({ where: { id: challenge.userId }, data: id ? { passwordHash: await hashPassword(password) } : { status: 'ACTIVE', emailVerifiedAt: now, passwordHash: stagedHash } });
-        if (id) await tx.session.updateMany({ where: { userId: challenge.userId, revokedAt: null }, data: { revokedAt: now } });
+        if (id) {
+          await tx.authChallenge.updateMany({ where: { userId: challenge.userId, purpose: { in: ['RESET_PASSWORD','STAFF_RESET_PASSWORD'] }, consumedAt: null }, data: { consumedAt: now, secretDigest: 'consumed' } });
+          await tx.session.updateMany({ where: { userId: challenge.userId, revokedAt: null }, data: { revokedAt: now } });
+        }
         return true;
       });
     },
