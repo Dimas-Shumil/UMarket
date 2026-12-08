@@ -116,7 +116,7 @@ test('06.1: staff login, scope isolation, live RBAC and owner bootstrap', async 
   assert.equal((await shop('/auth/login', await buyerContext(), 'POST', { email: owner.user.email, password })).status, 401);
   const managerBuyer = await buyerLogin(manager.email);
   await db.product.create({ data: { slug: 'test-061-ring', name: 'Тестовое кольцо', status: 'PUBLISHED',
-    category: { create: { slug: 'rings', name: 'Кольца' } }, items: { create: {
+    category: { connect: { slug: 'rings' } }, items: { create: {
       sku: 'TEST-061-RING', condition: 'NEW', status: 'AT_BRANCH', priceKopecks: 10000n, branchId: a.id,
     } } } });
   assert.equal((await shop('/shopping/cart', managerBuyer, 'PUT', { sku: 'TEST-061-RING' })).status, 204);

@@ -1,3 +1,4 @@
+import { attachCatalog } from './admin-catalog.routes.js';
 import { attachBranches } from './branches.routes.js';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
@@ -40,6 +41,17 @@ export function adminRoutes(db, security, env) {
     res.sendFile(file('branches'));
   });
   attachStaff(api, db, security, guard, limit);
+  attachCatalog(api, db, guard);
+  const ownerPage = name => [guard.load, async (req,res) => {
+    const employee = await guard.employee(req);
+    if (!employee) { guard.clear(res); return res.redirect('/admin/login'); }
+    if (employee.role !== 'OWNER') reject(403);
+    if (req.params.catalogId && !z.uuid().safeParse(req.params.catalogId).success) reject(404);
+    res.sendFile(file(name));
+  }];
+  for (const name of ['categories','collections','products']) pages.get('/'+name,...ownerPage(name));
+  pages.get('/products/new',...ownerPage('product-edit'));
+  pages.get('/products/:catalogId/edit',...ownerPage('product-edit'));
   pages.get('/employees', guard.load, async (req, res) => {
     const employee = await guard.employee(req);
     if (!employee) { guard.clear(res); return res.redirect('/admin/login'); }

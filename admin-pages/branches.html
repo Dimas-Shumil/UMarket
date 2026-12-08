@@ -5,7 +5,8 @@
 <link rel="stylesheet" href="/site/css/admin.min.css"><script type="module" src="/site/js/admin-branches.js"></script>
 </head><body class="admin-dashboard">
 <header class="topbar"><div class="brand"><strong>Ювелирный Маркет</strong><span>Управление магазином</span></div><div class="identity" id="identity"></div></header>
-<div class="workspace"><aside class="sidebar" aria-label="Навигация"><a href="/admin">Обзор</a><a href="/admin/branches" aria-current="page">Филиалы</a><a href="/admin/employees" id="staff" hidden>Сотрудники</a><button type="button" class="subtle" id="logout" disabled>Выйти</button></aside>
+<div class="workspace"><aside class="sidebar" aria-label="Навигация"><a href="/admin">Обзор</a><a href="/admin/branches" aria-current="page">Филиалы</a><a href="/admin/employees" id="staff" hidden>Сотрудники</a><a href="/admin/categories" data-catalog-owner hidden>Категории</a><a href="/admin/collections" data-catalog-owner hidden>Коллекции</a><a href="/admin/products" data-catalog-owner hidden>Изделия</a>
+      <button type="button" class="subtle" id="logout" disabled>Выйти</button></aside>
 <main class="dashboard-content"><div class="section-heading"><h1>Филиалы</h1><button type="button" id="add" hidden>Добавить филиал</button></div>
 <form id="filters" class="panel staff-filters"><label>Название или адрес<input type="search" name="q" maxlength="160"></label>
 <label id="status-filter" hidden>Состояние<select name="status"><option value="active">Активные</option><option value="inactive">Отключённые</option><option value="all">Все филиалы</option></select></label><button>Найти</button></form>

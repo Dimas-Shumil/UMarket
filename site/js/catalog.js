@@ -5,6 +5,7 @@ const form=$('#catalog-filters'),grid=$('[data-products]'),status=$('[data-catal
 const mobile=matchMedia('(max-width: 900px)');
 let catalog, pending, revision = 0, timer;
 const categoryNames = Object.assign(Object.create(null), categories);
+const collectionNames = Object.assign(Object.create(null), collections);
 const tabs=$('.shop-collections');
 function syncTabs(){
   const activeKey=catalogTabKey(location.pathname,new URLSearchParams(location.search));
@@ -84,7 +85,7 @@ function restoreFields() {
   for (const field of form.elements) {
     if (!field.name) continue;
     const value = params.get(field.name) || '';
-    if (selects.has(field.name)) addOption(field.name, value);
+    if (selects.has(field.name)) addOption(field.name, value, field.name === 'category' && catalog && !catalog.demo && !Object.hasOwn(categoryNames,value) ? value + ' (недоступно)' : value);
     field.value = value;
   }
 }
@@ -117,6 +118,21 @@ function render(data) {
     const option = [...selects.get('branch').options].find(option => option.value === branch.id);
     if (option) option.textContent = branch.name;
   }
+  if (!data.demo && data.categories) {
+    for (const key of Object.keys(categoryNames)) delete categoryNames[key];
+    selects.get('category').replaceChildren(new Option('Все типы',''));
+  }
+  if (!data.demo && data.collections) {
+    for (const key of Object.keys(collectionNames)) delete collectionNames[key];
+    for (const link of tabs.querySelectorAll('[data-dynamic-collection]')) link.remove();
+    for (const group of data.collections) {
+      collectionNames[group.slug] = group.name;
+      if (Object.hasOwn(collections,group.slug)) continue;
+      const link=create('a','',group.name); link.href='/catalog?collection='+encodeURIComponent(group.slug);
+      link.dataset.dynamicCollection=''; tabs.append(link);
+    }
+    syncTabs();
+  }
   for (const category of data.categories ?? []) {
     categoryNames[category.slug] = category.name;
     addOption('category', category.slug, category.name);
@@ -126,7 +142,7 @@ function render(data) {
   }
   restoreFields();
   const group = routeCollections[location.pathname] || params.get('collection');
-  const title = categoryNames[params.get('category')] || (Object.hasOwn(collections, group) ? collections[group] : '') || (location.pathname === '/collections' ? 'Коллекции' : 'Каталог украшений');
+  const title = categoryNames[params.get('category')] || (collectionNames[group] || '') || (location.pathname === '/collections' ? 'Коллекции' : 'Каталог украшений');
   document.title = title + ' — Ювелирный Маркет';
   const products = data.products;
   const suggestions = [...new Set(products.slice(0, 40).map(product => product.name))];
@@ -172,7 +188,7 @@ function load(delay = 0) {
     if (group) params.set('collection', group);
     params.delete('view');
     params.delete('item');
-    if (!catalog) params.set('facets', '1');
+    params.set('facets', '1');
     try {
       const response = await fetch('/api/catalog?' + params, { cache: 'no-store', signal: controller.signal });
       if (!response.ok) throw new Error('catalog');

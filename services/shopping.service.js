@@ -1,5 +1,5 @@
 import { active } from './account-session.service.js';
-import { productSelect, itemSelect, publicStock, project, branchDto, representative } from './catalog.service.js';
+import { productSelect, itemSelect, publicStock, project, branchDto, representative, publishedProduct } from './catalog.service.js';
 
 function deny(status) { throw Object.assign(new Error('Shopping request rejected'), { status }); }
 export async function lockedSession(tx, id) {
@@ -50,13 +50,13 @@ export async function snapshot(tx, session) {
   if (!list || list.mergedAt) return result;
   const branches = new Map();
   for (const { id, product } of list.favorites) {
-    const published = product.status === 'PUBLISHED';
+    const published = product.status === 'PUBLISHED' && product.category.status === 'PUBLISHED';
     const card = published ? representative(product.items.map(item => project(product, item))) : null;
     result.favorites.push({ id, key: published ? product.slug : null, product: card });
   }
   let sum = 0n;
   for (const { id, item } of list.cart) {
-    const published = item.product.status === 'PUBLISHED';
+    const published = item.product.status === 'PUBLISHED' && item.product.category.status === 'PUBLISHED';
     const atBranch = published && item.status === 'AT_BRANCH' && item.branch?.active;
     let reason = 'Экземпляр недоступен';
     if (!published) reason = 'Изделие больше недоступно';
@@ -82,8 +82,8 @@ export async function changeLine(tx, session, kind, value, remove) {
     return;
   }
   const entity = kind === 'cart'
-    ? await tx.item.findFirst({ where: { sku: value, ...publicStock, priceKopecks: { gt: 0 }, product: { status: 'PUBLISHED' } }, select: { id: true } })
-    : await tx.product.findFirst({ where: { slug: value, status: 'PUBLISHED', items: { some: publicStock } }, select: { id: true } });
+    ? await tx.item.findFirst({ where: { sku: value, ...publicStock, priceKopecks: { gt: 0 }, product: publishedProduct }, select: { id: true } })
+    : await tx.product.findFirst({ where: { slug: value, ...publishedProduct, items: { some: publicStock } }, select: { id: true } });
   if (!entity) deny(409);
   const list = await ensureList(tx, where);
   await model.createMany({ data: [{ listId: list.id, [kind === 'cart' ? 'itemId' : 'productId']: entity.id }], skipDuplicates: true });
@@ -116,9 +116,9 @@ export async function importLegacy(tx, session, batch) {
 export async function moveToFavorites(tx, session, id) {
   const where = await owner(tx, session, true);
   const line = await tx.cartLine.findFirst({ where: { id, list: where },
-    select: { listId: true, item: { select: { product: { select: { id: true, status: true } } } } } });
+    select: { listId: true, item: { select: { product: { select: { id: true, status: true, category: { select: { status: true } } } } } } } });
   if (!line) return;
-  if (line.item.product.status !== 'PUBLISHED') deny(409);
+  if (line.item.product.status !== 'PUBLISHED' || line.item.product.category.status !== 'PUBLISHED') deny(409);
   await tx.favorite.createMany({ data: [{ listId: line.listId, productId: line.item.product.id }], skipDuplicates: true });
   await tx.cartLine.delete({ where: { id } });
 }

@@ -99,3 +99,12 @@ button.danger-button:hover:not(:disabled) { background: #f9eeec; }
 #impact { margin: 1rem 0; }
 #current { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .time-row { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+
+// Stage 06.4: catalog management.
+.catalog-admin .catalog-filters{display:flex;flex-wrap:wrap;align-items:end;gap:.75rem;padding:1rem}
+.catalog-filters label{display:grid;gap:.35rem;flex:1 1 160px;min-width:0}
+.catalog-filters #product-filters{display:flex;flex:2 1 320px;flex-wrap:wrap;gap:.75rem}
+.catalog-editor{margin-top:1rem}.catalog-editor h2{margin:0}.catalog-editor fieldset{border:0;padding:0;min-width:0}.catalog-editor legend{margin-bottom:1rem;font-weight:650}
+.catalog-fields,.catalog-fields label,#product-fields,.catalog-groups{display:grid;gap:.7rem;min-width:0}.catalog-editor textarea{font:inherit;width:100%;padding:.8rem;border:1px solid #b9bfb1;border-radius:9px;resize:vertical}
+.catalog-tabs,.catalog-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}.catalog-tabs button[aria-pressed=true]{background:#505b40;color:white}.catalog-groups label{display:flex;align-items:center;gap:.5rem}.catalog-groups input{width:auto}.catalog-item{padding:1rem 0;border-bottom:1px solid #dfe2d9;overflow-wrap:anywhere}.catalog-item p{margin:.4rem 0}.catalog-photos{display:flex;flex-wrap:wrap;gap:.5rem}.catalog-photos img{width:100px;height:100px;object-fit:contain;background:#f5f6f2;border-radius:8px}.catalog-editor pre{white-space:pre-wrap;overflow-wrap:anywhere}.catalog-admin #rows{display:grid;gap:.6rem}
+@media (max-width:640px){.sidebar{flex-wrap:wrap;justify-content:flex-start}.catalog-admin .catalog-filters,.catalog-filters #product-filters{display:grid;grid-template-columns:minmax(0,1fr);width:100%}.catalog-actions button{flex:1 1 140px}.catalog-tabs button{flex:1 1 120px}}

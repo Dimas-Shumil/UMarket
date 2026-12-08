@@ -30,7 +30,7 @@ test('05.5: guests, concurrent merge, item identity, availability, import receip
     email,emailKey:email,passwordHash,status:'ACTIVE',emailVerifiedAt:new Date(),profile:{create:{}} }});
   const branches=await db.branch.findMany({take:2,orderBy:{code:'asc'}});
   const ring=await db.product.create({data:{slug:'ring',name:'Кольцо',status:'PUBLISHED',
-    category:{create:{slug:'rings',name:'Кольца'}},items:{create:['SKU-A','SKU-B'].map((sku,i)=>({
+    category:{connect:{slug:'rings'}},items:{create:['SKU-A','SKU-B'].map((sku,i)=>({
       sku,condition:'NEW',status:'AT_BRANCH',priceKopecks:i?7900000n:6900000n,branchId:branches[i].id }))}}});
   const server=createApp({env:{...env,LOG_LEVEL:'silent'},apiRouter:authRouter(db,crypt,env),probe:async()=>1}).listen(0,'127.0.0.1');
   await once(server,'listening');

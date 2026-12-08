@@ -10,8 +10,8 @@ const media = {
 };
 const productSelect = {
   slug: true, name: true, description: true, manufacturer: true,
-  category: { select: { slug: true, name: true } },
-  collections: { select: { collection: { select: { slug: true } } } },
+  category: { select: { slug: true, name: true, status: true } },
+  collections: { where: { collection: { status: 'PUBLISHED' } }, select: { collection: { select: { slug: true } } } },
   media,
 };
 const itemSelect = {
@@ -25,9 +25,14 @@ const itemSelect = {
 const publicStock = { status: 'AT_BRANCH', branch: { active: true } };
 const branchDto = ({ publicSlug, name, city, address }) => ({ id: publicSlug, name, city, address });
 
+export function publicImagePath(asset) {
+  return asset.access === 'PUBLIC' && imageTypes.includes(asset.mimeType) && imageKey.test(asset.objectKey) ? '/' + asset.objectKey.replace(/^\//, '') : null;
+}
+const publishedCategory = { status: 'PUBLISHED' };
+export const publishedProduct = { status: 'PUBLISHED', category: publishedCategory };
 function project(product, item) {
   const photos = new Map();
-  for (const { asset, caption } of [...item.media, ...product.media]) {
+  for (const { asset, caption } of [...item.media, ...(item.condition === 'USED' ? [] : product.media)]) {
     if (!imageKey.test(asset.objectKey)) continue;
     const path = '/' + asset.objectKey.replace(/^\//, '');
     if (!photos.has(path)) photos.set(path, caption);
@@ -76,7 +81,7 @@ function filterOptions(items) {
 
 export function createCatalog(prisma) {
   const findProducts = (db, where, stock, take) => db.product.findMany({
-    where: { status: 'PUBLISHED', ...where, items: { some: stock } },
+    where: { ...publishedProduct, AND: [where], items: { some: stock } },
     orderBy: { slug: 'asc' },
     take,
     select: { ...productSelect, items: { where: stock, select: itemSelect } },
@@ -91,12 +96,14 @@ export function createCatalog(prisma) {
         const requested = params.getAll('item');
         const stock = {
           ...publicStock,
+          ...(collection === 'history' && { condition: 'USED' }),
+          ...(collection === 'new' && { condition: 'NEW' }),
           ...(branch && { branch: { active: true, publicSlug: branch } }),
           ...(requested.length && { sku: { in: requested } }),
         };
         const records = await findProducts(db, {
           ...(category && { category: { slug: category } }),
-          ...(collection && { collections: { some: { collection: { slug: collection } } } }),
+          ...(collection && { collections: { some: { collection: { slug: collection, status: 'PUBLISHED' } } } }),
         }, stock);
         const branches = await db.branch.findMany({
           where: { active: true }, orderBy: [{ sortOrder: 'asc' }, { publicSlug: 'asc' }], select: branchSelect,
@@ -104,14 +111,15 @@ export function createCatalog(prisma) {
         let metadata = {};
         if (params.get('facets') === '1') {
           const categories = await db.category.findMany({
-            where: { products: { some: { status: 'PUBLISHED', items: { some: publicStock } } } },
-            orderBy: { name: 'asc' }, select: { slug: true, name: true },
+            where: publishedCategory,
+            orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], select: { slug: true, name: true },
           });
           const filterItems = await db.item.findMany({
-            where: { ...publicStock, product: { status: 'PUBLISHED' } },
+            where: { ...publicStock, product: publishedProduct },
             select: { metal: true, color: true, fineness: true, sizeValue: true, stones: { select: { kind: true } } },
           });
-          metadata = { categories, facets: filterOptions(filterItems) };
+          const collections = await db.collection.findMany({ where: publishedCategory, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], select: { slug: true, name: true } });
+          metadata = { categories, collections, facets: filterOptions(filterItems) };
         }
         const products = records.flatMap(record => {
           const items = selectProducts(record.items.map(item => project(record, item)), params);
@@ -139,7 +147,7 @@ export function createCatalog(prisma) {
             slug: { not: slug },
             OR: [
               { category: { slug: product.category } },
-              { collections: { some: { collection: { slug: { in: product.collections } } } } },
+              { collections: { some: { collection: { slug: { in: product.collections }, status: 'PUBLISHED' } } } },
             ],
           }, publicStock, 4);
           for (const other of others) {

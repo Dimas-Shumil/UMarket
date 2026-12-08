@@ -53,6 +53,7 @@ async function dashboard() {
     find('[data-admin-email]').textContent = me.email;
     find('[data-admin-role]').textContent = me.role;
     find('[data-owner-link]').hidden = me.role !== 'OWNER';
+    for (const link of document.querySelectorAll('[data-catalog-owner]')) link.hidden = me.role !== 'OWNER';
     find('[data-role-label]').textContent = roleNames[me.role] || me.role;
     find('[data-branch-count]').textContent = String(branches.length);
     find('[data-empty]').hidden = branches.length !== 0;

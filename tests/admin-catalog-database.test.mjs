@@ -1,0 +1,105 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { readFile,readdir } from 'node:fs/promises';
+import pg from 'pg';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '../generated/prisma/client.ts';
+import { createApp } from '../app.js';
+import { loadEnv } from '../config/env.js';
+import { security } from '../config/auth.js';
+import { adminRoutes } from '../routes/admin.routes.js';
+import { authRouter } from '../routes/auth.routes.js';
+import { issueSession } from '../services/account-session.service.js';
+import { createCatalog } from '../services/catalog.service.js';
+
+test('06.4: migrations, authorization, catalog lifecycle, visibility, shopping and concurrent writes',async t=>{
+ assert.equal(process.env.NODE_ENV,'test');
+ const env=loadEnv(),schema='catalog64_'+randomUUID().replaceAll('-',''),client=new pg.Client({connectionString:env.DATABASE_URL});
+ await client.connect();await client.query('CREATE SCHEMA '+schema);await client.query('SET search_path TO '+schema);
+ const db=new PrismaClient({adapter:new PrismaPg({connectionString:env.DATABASE_URL,options:'-c search_path='+schema},{schema})});
+ let server;
+ t.after(async()=>{if(server)await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});await db.$disconnect();await client.query('DROP SCHEMA '+schema+' CASCADE');await client.end();});
+ const dir=new URL('../prisma/migrations/',import.meta.url), legacyCategory=randomUUID(),legacyProduct=randomUUID();
+ for(const entry of (await readdir(dir,{withFileTypes:true})).filter(e=>e.isDirectory()).sort((a,b)=>a.name.localeCompare(b.name))){
+  if(entry.name.endsWith('admin_catalog')){await client.query(`INSERT INTO "Category" (id,slug,name) VALUES ($1,'rings','Существующие кольца')`,[legacyCategory]);await client.query(`INSERT INTO "Product" (id,slug,name,"categoryId",status) VALUES ($1,'legacy-ring','Существующее кольцо',$2,'PUBLISHED')`,[legacyProduct,legacyCategory]);}
+  await client.query(await readFile(new URL(entry.name+'/migration.sql',dir),'utf8'));
+ }
+ const original=await db.category.findUniqueOrThrow({where:{slug:'rings'}});
+ assert.equal(original.id,legacyCategory);assert.equal(original.name,'Существующие кольца');assert.equal(original.isSystem,true);assert.equal(original.status,'PUBLISHED');
+ assert.equal(await db.category.count({where:{isSystem:true}}),9);assert.equal(await db.collection.count({where:{isSystem:true}}),4);
+ assert.equal((await db.product.findUniqueOrThrow({where:{id:legacyProduct}})).version,1);
+ const crypt=security('ab'.repeat(32));server=createApp({env:{...env,LOG_LEVEL:'silent'},probe:async()=>1,rateLimitOptions:{limit:500},admin:adminRoutes(db,crypt,env),apiRouter:authRouter(db,crypt,env),catalog:createCatalog(db)}).listen(0,'127.0.0.1');await once(server,'listening');const base='http://127.0.0.1:'+server.address().port;
+ async function identity(role){const email=role.toLowerCase()+'@example.test';const user=await db.user.create({data:{email,emailKey:email,status:'ACTIVE',passwordHash:'test',...(role==='BUYER'?{profile:{create:{}}}:{employee:{create:{role}}})}});const issued=await issueSession(db,crypt,user.id,role==='BUYER'?'BUYER':'ADMIN');return {cookie:(role==='BUYER'?'um_session=':'um_admin_session=')+issued.token,'x-csrf-token':crypt.digest('csrf',issued.session.tokenDigest),origin:env.APP_URL,'content-type':'application/json'};}
+ const owner=await identity('OWNER'),manager=await identity('MANAGER'),staff=await identity('STAFF'),buyer=await identity('BUYER');
+ const call=(path,headers={},method='GET',body)=>fetch(base+path,{headers,method,redirect:'manual',...(body!==undefined&&{body:JSON.stringify(body)})});
+ const api=(path,method='GET',body,headers=owner)=>call('/api/admin'+path,headers,method,body);
+ async function json(promise,status=200){const res=await promise;assert.equal(res.status,status,await res.clone().text());return res.json();}
+ const catInput={id:randomUUID(),name:'Тестовая категория',description:null,sortOrder:0};
+ for(const [headers,status] of [[{origin:env.APP_URL},401],[manager,403],[staff,403],[buyer,401]]){assert.equal((await api('/categories','GET',undefined,headers)).status,status);assert.equal((await api('/categories','POST',catInput,headers)).status,status);}
+ assert.equal((await call('/admin/products',{},'GET')).status,302);assert.equal((await call('/admin/products',manager)).status,403);assert.equal((await call('/admin/products/new',owner)).status,200);
+ for(const headers of [{...owner,'x-csrf-token':''},{...owner,origin:'https://foreign.invalid'}])assert.equal((await api('/categories','POST',catInput,headers)).status,403);
+ let category=await json(api('/categories','POST',catInput),201);assert.equal(category.status,'DRAFT');assert.equal(category.version,1);
+ const repeated=await json(api('/categories','POST',catInput),201);assert.equal(repeated.id,category.id);assert.equal(await db.auditEvent.count({where:{objectId:category.id}}),1);
+ assert.equal((await api('/categories','POST',{...catInput,name:'Иное'})).status,409);
+ const duplicate=await json(api('/categories','POST',{...catInput,id:randomUUID()}),201);assert.equal(duplicate.slug,category.slug+'-2');
+ assert.equal((await api('/categories','POST',{...catInput,id:randomUUID(),slug:category.slug})).status,409);
+ const catPath='/categories/'+category.id;
+ category=await json(api(catPath+'/publish','POST',{version:category.version}));assert.equal(category.status,'PUBLISHED');
+ assert.equal((await api('/categories/'+original.id+'/archive','POST',{version:original.version})).status,409);
+ const groupInput={id:randomUUID(),name:'Зимняя коллекция',description:null,sortOrder:1};
+ let group=await json(api('/collections','POST',groupInput),201);group=await json(api('/collections/'+group.id+'/publish','POST',{version:group.version}));
+ const history=await db.collection.findUniqueOrThrow({where:{slug:'history'}}),fresh=await db.collection.findUniqueOrThrow({where:{slug:'new'}});
+ const fields={name:'Кольцо 064',description:null,manufacturer:null,categoryId:category.id,collectionIds:[group.id,history.id,fresh.id]};
+ let product=await json(api('/products','POST',{...fields,id:randomUUID()}),201);const path='/products/'+product.id,publicPath='/api/catalog/'+product.slug;
+ assert.equal(product.visible,false);assert.equal((await api(path,'PATCH',{...fields,version:1,priceKopecks:123})).status,400);
+ product=await json(api(path+'/publish','POST',{version:1}));assert.equal(product.status,'PUBLISHED');assert.equal(product.visible,false);assert.equal((await call(publicPath)).status,404);
+ assert.equal((await api(catPath+'/archive','POST',{version:category.version})).status,409);
+ const branch=await db.branch.findFirstOrThrow({where:{active:true}});
+ const [used,freshItem]=await Promise.all([db.item.create({data:{productId:product.id,branchId:branch.id,sku:'TEST-064-USED',condition:'USED',status:'AT_BRANCH',priceKopecks:10000n}}),db.item.create({data:{productId:product.id,branchId:branch.id,sku:'TEST-064-NEW',condition:'NEW',status:'AT_BRANCH',priceKopecks:5000n}})]);
+ assert.equal((await json(api(path))).visible,true);assert.equal((await call(publicPath)).status,200);
+ const historyList=await json(call('/api/catalog?collection=history'));assert.deepEqual(historyList.products.map(x=>x.sku),[used.sku]);
+ const newList=await json(call('/api/catalog?collection=new'));assert.deepEqual(newList.products.map(x=>x.sku),[freshItem.sku]);
+ assert.equal((await json(api(path+'/items'))).total,2);
+ const filtered=await json(api('/products?q=TEST-064-USED&stock=available'));assert.equal(filtered.total,1);
+ assert.equal((await call('/api/shopping/favorites',buyer,'PUT',{slug:product.slug})).status,204);
+ assert.equal((await call('/api/shopping/cart',buyer,'PUT',{sku:used.sku})).status,204);
+ assert.equal((await json(call('/api/shopping',buyer))).total,'10000');
+ const beforeVersion=product.version;product=await json(api(path,'PATCH',{...fields,version:beforeVersion}));assert.equal(product.version,beforeVersion);
+ const race=await Promise.all(['Название А','Название Б'].map(name=>api(path,'PATCH',{...fields,name,version:beforeVersion})));
+ assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);product=await json(api(path));assert.equal(product.version,beforeVersion+1);
+ assert.equal(await db.auditEvent.count({where:{objectId:product.id,action:'PRODUCT_UPDATED'}}),1);
+ assert.equal((await api(path,'PATCH',{...fields,version:product.version,collectionIds:[randomUUID()]})).status,409);
+ assert.equal((await json(api(path))).version,product.version);
+ group=await json(api('/collections/'+group.id+'/archive','POST',{version:group.version}));assert.equal(group.status,'ARCHIVED');
+ assert.equal((await json(call('/api/catalog?collection='+group.slug))).products.length,0);assert.equal((await call(publicPath)).status,200);
+ const facets=await json(call('/api/catalog?facets=1'));assert.ok(!facets.collections.some(c=>c.slug===group.slug));assert.ok(facets.categories.some(c=>c.slug===category.slug));
+ product=await json(api(path+'/archive','POST',{version:product.version}));assert.equal((await call(publicPath)).status,404);
+ let shopping=await json(call('/api/shopping',buyer));assert.equal(shopping.total,'0');assert.equal(shopping.counts.cart,1);assert.equal(shopping.counts.favorites,1);
+ assert.equal((await db.item.findUniqueOrThrow({where:{id:used.id}})).status,'AT_BRANCH');
+ product=await json(api(path+'/restore','POST',{version:product.version}));assert.equal(product.status,'DRAFT');assert.equal((await call(publicPath)).status,404);
+ category=await json(api(catPath+'/archive','POST',{version:category.version}));assert.equal(category.status,'ARCHIVED');assert.equal((await api(path+'/publish','POST',{version:product.version})).status,409);
+ // Linked records cannot be deleted even if all products are drafts or archived.
+ assert.equal((await api(catPath,'DELETE',{version:category.version})).status,409);
+ assert.equal((await api('/collections/'+group.id,'DELETE',{version:group.version})).status,409);
+ assert.equal((await api('/categories/'+original.id,'DELETE',{version:original.version})).status,409);
+ assert.equal((await api('/collections/'+history.id,'DELETE',{version:history.version})).status,409);
+ const unusedPath='/categories/'+duplicate.id;
+ for(const [headers,status] of [[manager,403],[staff,403],[buyer,401],[{...owner,'x-csrf-token':''},403],[{...owner,origin:'https://foreign.invalid'},403]]) assert.equal((await api(unusedPath,'DELETE',{version:duplicate.version},headers)).status,status);
+ assert.equal((await api(unusedPath,'DELETE',{version:duplicate.version+1})).status,409);
+ assert.equal((await api(unusedPath,'DELETE',{version:0})).status,400);
+ assert.deepEqual(await json(api(unusedPath,'DELETE',{version:duplicate.version})),{id:duplicate.id,deleted:true});
+ assert.equal((await api(unusedPath)).status,404);
+ assert.equal(await db.category.count({where:{id:duplicate.id}}),0);
+ assert.equal(await db.auditEvent.count({where:{objectId:duplicate.id,action:'CATEGORY_DELETED'}}),1);
+ assert.equal((await api('/categories','POST',{...catInput,id:duplicate.id})).status,409);
+ const emptyGroup=await json(api('/collections','POST',{...groupInput,id:randomUUID()}),201);
+ const archivedGroup=await json(api('/collections/'+emptyGroup.id+'/archive','POST',{version:emptyGroup.version}));
+ assert.equal((await api('/collections/'+emptyGroup.id,'DELETE',{version:archivedGroup.version})).status,200);
+ assert.equal(await db.collection.count({where:{id:emptyGroup.id}}),0);
+ assert.equal(await db.auditEvent.count({where:{objectId:emptyGroup.id,action:'COLLECTION_DELETED'}}),1);
+ assert.equal(await db.product.count({where:{id:product.id}}),1);
+ assert.equal(await db.item.count({where:{productId:product.id}}),2);
+ assert.equal((await api(path,'DELETE',{version:product.version})).status,404);
+});

@@ -40,8 +40,8 @@ test('05.4: public catalog and item availability on PostgreSQL', async () => {
         const hiddenBranch = await tx.branch.create({ data: {
           code: token, name: 'Служебное место', city: 'Абакан', address: 'Тест', timezone: 'Asia/Krasnoyarsk', active: true,
         } });
-        const category = await tx.category.create({ data: { slug: token, name: 'Кольца' } });
-        const collection = await tx.collection.create({ data: { slug: token, name: 'Тестовая коллекция' } });
+        const category = await tx.category.create({ data: { slug: token, name: 'Кольца', status: 'PUBLISHED' } });
+        const collection = await tx.collection.create({ data: { slug: token, name: 'Тестовая коллекция', status: 'PUBLISHED' } });
         const product = (suffix, status = 'PUBLISHED') => tx.product.create({
           data: { slug: token + '-' + suffix, name: 'Кольцо ' + suffix, status, categoryId: category.id,
             collections: { create: { collectionId: collection.id } } },

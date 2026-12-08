@@ -180,6 +180,7 @@ window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); }
 void run(async () => {
   if (!(await context()).authenticated) return goLogin();
   const me = await request('/me'); owner = me.role === 'OWNER';
+  for (const link of document.querySelectorAll('[data-catalog-owner]')) link.hidden = !owner;
   byId('identity').textContent = me.email + ' · ' + roleNames[me.role];
   byId('add').hidden = byId('staff').hidden = byId('status-filter').hidden = !owner;
   if (owner) filters.elements.status.value = 'all';

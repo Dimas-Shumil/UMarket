@@ -68,7 +68,7 @@ export function safeCatalogReturn(value) {
 // All storefront collection routes share the same catalog document.
 export function catalogTabKey(pathname, params) {
   const group = routeCollections[pathname] || params.get('collection');
-  if (Object.hasOwn(collections, group)) return group;
+  if (group) return group;
   return pathname === '/collections' ? 'collections' : 'all';
 }
 export function catalogTabDestination(current, target) {
