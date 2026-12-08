@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Вход сотрудников — Ювелирный Маркет</title>
+  <link rel="stylesheet" href="/site/css/admin.min.css">
+  <script type="module" src="/site/js/admin.js"></script>
+</head>
+<body class="admin-login" data-admin-page="login">
+  <main class="login-wrap">
+    <header class="brand"><strong>Ювелирный Маркет</strong><span>Административная система</span></header>
+    <section class="panel login-panel">
+      <h1>Вход для сотрудников</h1>
+      <p class="muted">Войдите в свою рабочую учётную запись.</p>
+      <form data-admin-login method="post" action="/api/admin/auth/login">
+        <label for="admin-email">Электронная почта</label>
+        <input id="admin-email" name="email" type="email" autocomplete="username" maxlength="254" required>
+        <label for="admin-password">Пароль</label>
+        <div class="password-field">
+          <input id="admin-password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+          <button type="button" class="subtle" data-password-toggle aria-controls="admin-password" aria-pressed="false">Показать</button>
+        </div>
+        <p class="notice" role="status" data-admin-status></p>
+        <button type="submit" disabled>Войти в систему</button>
+      </form>
+      <noscript>Для входа необходимо включить JavaScript.</noscript>
+    </section>
+    <footer class="muted">Ювелирный Маркет · Служебный доступ</footer>
+  </main>
+</body>
+</html>

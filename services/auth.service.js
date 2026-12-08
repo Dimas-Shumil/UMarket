@@ -81,19 +81,24 @@ export function authService(db, security) {
         return true;
       });
     },
-    async login(email, password, oldId) {
+    async login(email, password, oldId, scope = 'BUYER') {
       const snapshot = await db.user.findUnique({ where: { emailKey: email } });
       const correct = await verifyPassword(password, snapshot?.passwordHash ?? await dummy);
       if (!correct || snapshot?.status !== 'ACTIVE') reject(401);
       return db.$transaction(async tx => {
         await lockEmail(tx, email);
-        const user = await tx.user.findUnique({ where: { id: snapshot.id } });
+        const user = await tx.user.findUnique({ where: { id: snapshot.id }, include: { profile: true, employee: true } });
         if (user?.status !== 'ACTIVE' || user.passwordHash !== snapshot.passwordHash) reject(401);
-        const old = await lockedSession(tx, oldId);
-        await mergeGuest(tx, old, user.id);
-        const changed = await tx.session.updateMany({ where: { id: oldId, ...active() }, data: { revokedAt: new Date() } });
+        if (scope === 'ADMIN') {
+          if (!user.employee?.active) reject(401);
+        } else {
+          if (!user.profile) reject(401);
+          const old = await lockedSession(tx, oldId);
+          await mergeGuest(tx, old, user.id);
+        }
+        const changed = await tx.session.updateMany({ where: { id: oldId, scope, ...active() }, data: { revokedAt: new Date() } });
         if (!changed.count) reject(403);
-        return issueSession(tx, security, user.id);
+        return issueSession(tx, security, user.id, scope);
       });
     },
   };

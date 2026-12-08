@@ -74,13 +74,13 @@ export function authRouter(db, security, env) {
   });
   api.get('/auth/sessions', async (req, res) => {
     requireUser(req);
-    const rows = await db.session.findMany({ where: { userId: req.session.userId, ...active() },
+    const rows = await db.session.findMany({ where: { userId: req.session.userId, scope: 'BUYER', ...active() },
       select: { id: true, createdAt: true, lastSeenAt: true }, orderBy: { lastSeenAt: 'desc' } });
     res.json(rows.map(row => ({ ...row, current: row.id === req.session.id })));
   });
   async function revoke(req, res, sessionId) {
     requireUser(req);
-    const result = await db.session.updateMany({ where: { id: sessionId, userId: req.session.userId, ...active() }, data: { revokedAt: new Date() } });
+    const result = await db.session.updateMany({ where: { id: sessionId, userId: req.session.userId, scope: 'BUYER', ...active() }, data: { revokedAt: new Date() } });
     if (!result.count) reject(404);
     if (req.session.id === sessionId) res.clearCookie(name, cookie);
     res.sendStatus(204);

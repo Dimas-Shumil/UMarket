@@ -4,7 +4,7 @@ import { productSelect, itemSelect, publicStock, project, branchDto, representat
 function deny(status) { throw Object.assign(new Error('Shopping request rejected'), { status }); }
 export async function lockedSession(tx, id) {
   await tx.$queryRaw`SELECT id FROM "Session" WHERE id = ${id}::uuid FOR UPDATE`;
-  const session = await tx.session.findFirst({ where: { id, ...active() } });
+  const session = await tx.session.findFirst({ where: { id, scope: 'BUYER', ...active() } });
   if (!session) deny(403);
   return session;
 }

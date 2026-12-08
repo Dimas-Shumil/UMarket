@@ -174,7 +174,13 @@ model BranchService {
   @@unique([branchId, code])
 }
 
+enum SessionScope {
+  BUYER
+  ADMIN
+}
+
 model Session {
+  scope         SessionScope   @default(BUYER)
   id            String         @id @default(uuid()) @db.Uuid
   tokenDigest   String         @unique
   createdAt     DateTime       @default(now()) @db.Timestamptz(3)

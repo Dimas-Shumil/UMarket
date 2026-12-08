@@ -80,7 +80,7 @@ test('05.3: HTTP auth, mail, concurrent consumption, session ownership and branc
   assert.equal((await request('sessions?demo=returning')).status,401);
   const sessions=await (await request('sessions',first)).json();assert.equal(sessions.length,2);
   const third=await context(), foreignEmail='second@example.test';
-  await db.user.create({data:{email:foreignEmail,emailKey:foreignEmail,passwordHash:(await db.user.findFirst()).passwordHash,status:'ACTIVE',emailVerifiedAt:new Date()}});
+  await db.user.create({data:{email:foreignEmail,emailKey:foreignEmail,passwordHash:(await db.user.findFirst()).passwordHash,status:'ACTIVE',emailVerifiedAt:new Date(),profile:{create:{}}}});
   const foreign=await login(third,foreignEmail);
   assert.equal((await (await request('sessions',foreign)).json()).length,1);
   const target='sessions/'+sessions.find(s=>!s.current).id;

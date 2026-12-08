@@ -1,0 +1,49 @@
+import express from 'express';
+import { rateLimit } from 'express-rate-limit';
+import { z } from 'zod';
+import { fileURLToPath } from 'node:url';
+import { adminAuth } from '../middleware/admin-auth.js';
+import { adminService } from '../services/admin.service.js';
+import { authService, reject } from '../services/auth.service.js';
+import { active } from '../services/account-session.service.js';
+
+const loginInput = z.strictObject({ email: z.string().trim().toLowerCase().max(254).email(), password: z.string().min(1).max(128) });
+const file = name => fileURLToPath(new URL('../admin-pages/' + name + '.html', import.meta.url));
+export function adminRoutes(db, security, env) {
+  const api = express.Router(), pages = express.Router();
+  const guard = adminAuth(db, security, env), auth = authService(db, security), service = adminService(db);
+  const limit = options => rateLimit({ windowMs: 15 * 60_000, standardHeaders: 'draft-8', legacyHeaders: false,
+    handler: (_req, res) => res.status(429).json({ ok: false }), ...options });
+  api.use(guard.load);
+  api.get('/auth/context', guard.context);
+  api.post('/auth/login', limit({ limit: 50 }), guard.requireCsrf,
+    limit({ limit: 12, keyGenerator: req => security.digest('admin-limit', String(req.body?.email || '').trim().toLowerCase().slice(0,254)) }),
+    async (req, res) => {
+      const result = loginInput.safeParse(req.body);
+      if (!result.success) reject(400);
+      const { email, password } = result.data;
+      guard.save(res, await auth.login(email, password, req.adminSession.id, 'ADMIN'));
+      res.sendStatus(204);
+    });
+  api.post('/auth/logout', guard.requireCsrf, async (req, res) => {
+    if (!req.adminSession.userId) reject(401);
+    await db.session.updateMany({ where: { id: req.adminSession.id, scope: 'ADMIN', ...active() }, data: { revokedAt: new Date() } });
+    guard.clear(res);
+    res.sendStatus(204);
+  });
+  api.get('/me', guard.requireEmployee, (req, res) => res.json(service.me(req.employee)));
+  api.get('/branches', guard.requireEmployee, async (req, res) => res.json(await service.branches(req.employee)));
+  api.get('/branches/:id', guard.requireEmployee, async (req, res) => {
+    if (!z.string().uuid().safeParse(req.params.id).success) reject(404);
+    res.json(await service.branch(req.employee, req.params.id));
+  });
+  pages.get('/login', guard.load, async (req, res) => {
+    if (await guard.employee(req)) return res.redirect('/admin');
+    res.sendFile(file('login'));
+  });
+  pages.get('/', guard.load, async (req, res) => {
+    if (!await guard.employee(req)) { guard.clear(res); return res.redirect('/admin/login'); }
+    res.sendFile(file('dashboard'));
+  });
+  return { api, pages };
+}

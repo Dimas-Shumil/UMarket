@@ -1,0 +1,4 @@
+BEGIN;
+CREATE TYPE "SessionScope" AS ENUM ('BUYER', 'ADMIN');
+ALTER TABLE "Session" ADD COLUMN "scope" "SessionScope" NOT NULL DEFAULT 'BUYER';
+COMMIT;

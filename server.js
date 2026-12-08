@@ -5,6 +5,7 @@ import { createApp } from './app.js';
 import { createCatalog } from './services/catalog.service.js';
 
 import { security } from './config/auth.js';
+import { adminRoutes } from './routes/admin.routes.js';
 import { authRouter } from './routes/auth.routes.js';
 import { startMailer } from './services/mail.service.js';
 
@@ -40,7 +41,7 @@ async function start() {
   const auth = security(process.env.AUTH_MASTER_KEY);
   const apiRouter = authRouter(database.prisma, auth, env);
   stopMail = startMailer(database.prisma, auth, env, logger);
-  server = http.createServer(createApp({ env, logger, probe: database.probe, apiRouter, catalog: createCatalog(database.prisma) }));
+  server = http.createServer(createApp({ env, logger, probe: database.probe, apiRouter, admin: adminRoutes(database.prisma, auth, env), catalog: createCatalog(database.prisma) }));
   server.requestTimeout = 30_000;
   server.headersTimeout = 15_000;
   server.keepAliveTimeout = 5_000;

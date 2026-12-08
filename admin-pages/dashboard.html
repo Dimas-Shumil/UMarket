@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Рабочий кабинет — Ювелирный Маркет</title>
+  <link rel="stylesheet" href="/site/css/admin.min.css">
+  <script type="module" src="/site/js/admin.js"></script>
+</head>
+<body class="admin-dashboard" data-admin-page="dashboard">
+  <header class="topbar">
+    <div class="brand"><strong>Ювелирный Маркет</strong><span>Управление магазином</span></div>
+    <div class="identity"><strong data-admin-email></strong><span data-admin-role></span></div>
+  </header>
+  <div class="workspace">
+    <aside class="sidebar" aria-label="Навигация">
+      <a href="/admin" aria-current="page">Обзор</a>
+      <button type="button" class="subtle" data-admin-logout disabled>Выйти</button>
+    </aside>
+    <main class="dashboard-content">
+      <h1>Рабочий кабинет</h1>
+      <p class="muted">Добро пожаловать в систему управления.</p>
+      <p class="notice" role="status" data-admin-status>Загрузка…</p>
+      <section data-admin-content hidden>
+        <div class="metrics">
+          <div class="panel metric"><span class="muted">Доступные филиалы</span><strong data-branch-count></strong></div>
+          <div class="panel metric"><span class="muted">Ваша роль</span><strong data-role-label></strong></div>
+        </div>
+        <h2>Ваши филиалы</h2>
+        <p class="muted" data-empty hidden>Вам пока не назначены филиалы. Обратитесь к администратору.</p>
+        <ul class="branch-list" data-branches></ul>
+        <section class="panel branch-detail" data-branch-detail hidden aria-live="polite">
+          <h2 data-branch-name></h2><p data-branch-address></p><p class="muted" data-branch-code></p>
+        </section>
+      </section>
+      <noscript>Для работы необходимо включить JavaScript.</noscript>
+    </main>
+  </div>
+</body>
+</html>

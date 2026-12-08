@@ -12,7 +12,7 @@ import { createErrorHandler, notFoundHandler } from './middleware/error-handler.
 
 const local = (relative) => fileURLToPath(new URL(relative, import.meta.url));
 
-export function createApp({ env, probe, logger = createLogger(env), rateLimitOptions, healthTimeoutMs, apiRouter, catalog }) {
+export function createApp({ env, probe, logger = createLogger(env), rateLimitOptions, healthTimeoutMs, apiRouter, catalog, admin }) {
   if (typeof probe !== 'function') throw new TypeError('Database probe is required');
   const app = express();
   app.disable('x-powered-by');
@@ -36,6 +36,10 @@ export function createApp({ env, probe, logger = createLogger(env), rateLimitOpt
   app.use('/api', express.json({ limit: '1mb', strict: true }));
   app.use('/api', express.urlencoded({ extended: false, limit: '256kb', parameterLimit: 100 }));
   // Only wired routes are served; placeholders and private directories stay inaccessible.
+  if (admin) {
+    app.use('/api/admin', admin.api);
+    app.use('/admin', admin.pages);
+  }
   if (apiRouter) app.use('/api', apiRouter);
   const demo = env.NODE_ENV === 'development' && env.CATALOG_DEMO === true;
   const unavailable = () => { throw new Error('Public catalog source is unavailable'); };
