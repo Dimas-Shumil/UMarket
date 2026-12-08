@@ -42,7 +42,7 @@ async function start() {
   const apiRouter = authRouter(database.prisma, auth, env);
   stopMail = startMailer(database.prisma, auth, env, logger);
   server = http.createServer(createApp({ env, logger, probe: database.probe, apiRouter, admin: adminRoutes(database.prisma, auth, env), catalog: createCatalog(database.prisma) }));
-  server.requestTimeout = 30_000;
+  server.requestTimeout = 120_000; // Bounded multipart transfers (25 MiB).
   server.headersTimeout = 15_000;
   server.keepAliveTimeout = 5_000;
   server.maxHeadersCount = 100;

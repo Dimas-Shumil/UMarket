@@ -26,6 +26,7 @@ const schema = z.object({
   TRUST_PROXY: z.enum(['0', '1']).default('0').transform(Number),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   CATALOG_DEMO: z.enum(['0', '1']).default('0').transform(value => value === '1'),
+  UPLOADS_DIR: z.string().trim().min(1).optional(),
   DATABASE_URL: pgUrl.optional(),
   TEST_DATABASE_URL: pgUrl.optional(),
 });
@@ -52,6 +53,8 @@ export function parseEnv(input) {
   const cfg = result.data;
   if (cfg.NODE_ENV === 'test') {
     cfg.DATABASE_URL = validateTestDatabase(cfg.TEST_DATABASE_URL, cfg.DATABASE_URL);
+    // Never inherit the production/development upload directory in tests.
+    delete cfg.UPLOADS_DIR;
   } else if (!cfg.DATABASE_URL) {
     throw new Error('DATABASE_URL: обязательная переменная окружения.');
   }

@@ -13,6 +13,7 @@ import { adminRoutes } from '../routes/admin.routes.js';
 import { authRouter } from '../routes/auth.routes.js';
 import { issueSession } from '../services/account-session.service.js';
 import { createCatalog } from '../services/catalog.service.js';
+import { assetKey } from '../config/media.js';
 
 test('06.4: migrations, authorization, catalog lifecycle, visibility, shopping and concurrent writes',async t=>{
  assert.equal(process.env.NODE_ENV,'test');
@@ -101,5 +102,28 @@ test('06.4: migrations, authorization, catalog lifecycle, visibility, shopping a
  assert.equal(await db.auditEvent.count({where:{objectId:emptyGroup.id,action:'COLLECTION_DELETED'}}),1);
  assert.equal(await db.product.count({where:{id:product.id}}),1);
  assert.equal(await db.item.count({where:{productId:product.id}}),2);
- assert.equal((await api(path,'DELETE',{version:product.version})).status,404);
+ assert.equal((await api(path,'DELETE',{version:product.version})).status,409);
+ const emptyInput={...fields,id:randomUUID(),categoryId:original.id,collectionIds:[fresh.id]};
+ let emptyProduct=await json(api('/products','POST',emptyInput),201);
+ const emptyProductPath='/products/'+emptyProduct.id;
+ emptyProduct=await json(api(emptyProductPath+'/publish','POST',{version:emptyProduct.version}));
+ const assets=await Promise.all(['UPLOAD','UPLOAD','STATIC'].map(storageKind=>{const id=randomUUID();return db.asset.create({data:{id,objectKey:storageKind==='UPLOAD'?assetKey(id):'site/images/test-'+id+'.webp',mimeType:'image/webp',sizeBytes:1n,checksum:'test',storageKind,state:'READY',access:'PUBLIC'}});}));
+ await db.productMedia.createMany({data:assets.map((a,position)=>({productId:emptyProduct.id,assetId:a.id,kind:'PHOTO',position}))});
+ await db.productMedia.create({data:{productId:legacyProduct,assetId:assets[1].id,kind:'PHOTO',position:0}});
+ for(const [headers,status] of [[manager,403],[staff,403],[buyer,401],[{...owner,'x-csrf-token':''},403],[{...owner,origin:'https://foreign.invalid'},403]]) assert.equal((await api(emptyProductPath,'DELETE',{version:emptyProduct.version},headers)).status,status);
+ assert.equal((await api(emptyProductPath,'DELETE',{version:emptyProduct.version+1})).status,409);
+ const buyerFavorite=await db.favorite.findFirstOrThrow({where:{productId:product.id}});
+ const linkedFavorite=await db.favorite.create({data:{productId:emptyProduct.id,listId:buyerFavorite.listId}});
+ assert.equal((await api(emptyProductPath,'DELETE',{version:emptyProduct.version})).status,409);
+ assert.equal(await db.productMedia.count({where:{productId:emptyProduct.id}}),3);
+ await db.favorite.delete({where:{id:linkedFavorite.id}});
+ assert.deepEqual(await json(api(emptyProductPath,'DELETE',{version:emptyProduct.version})),{id:emptyProduct.id,deleted:true});
+ assert.equal((await api(emptyProductPath)).status,404);
+ assert.equal(await db.productCollection.count({where:{productId:emptyProduct.id}}),0);
+ assert.equal(await db.productMedia.count({where:{productId:emptyProduct.id}}),0);
+ assert.equal((await db.asset.findUniqueOrThrow({where:{id:assets[0].id}})).state,'DELETING');
+ assert.equal((await db.asset.findUniqueOrThrow({where:{id:assets[1].id}})).state,'READY');
+ assert.equal((await db.asset.findUniqueOrThrow({where:{id:assets[2].id}})).state,'READY');
+ assert.equal(await db.auditEvent.count({where:{objectId:emptyProduct.id,action:'PRODUCT_DELETED'}}),1);
+ assert.equal((await api('/products','POST',emptyInput)).status,409);
 });

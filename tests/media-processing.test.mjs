@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { processImage, signature, digest } from '../lib/image.js';
+import { convertImage } from '../lib/media-processing.js';
+// Deliberately fail if the required native dependency has not been installed.
+import sharp from 'sharp';
+async function fixture(t){const dir=await mkdtemp(path.join(os.tmpdir(),'umarket-media-test-'));t.after(()=>rm(dir,{recursive:true,force:true}));return dir;}
+test('06.5 Sharp: three variants, no enlargement, orientation, metadata stripped',async t=>{const dir=await fixture(t),input=path.join(dir,'source.jpg'),output=path.join(dir,'out');await sharp({create:{width:1600,height:800,channels:3,background:'#b5a876'}}).jpeg().withMetadata({orientation:6,exif:{IFD0:{Copyright:'TEST'}}}).toFile(input);const variants=await convertImage(input,output);assert.deepEqual([variants.large.width,variants.large.height],[800,1600]);assert.deepEqual([variants.medium.width,variants.medium.height],[600,1200]);assert.deepEqual([variants.thumb.width,variants.thumb.height],[300,600]);for(const [name,v] of Object.entries(variants)){const data=await readFile(path.join(output,name+'.webp'));assert.equal(signature(data),'webp');assert.equal(v.checksum,digest(data));const meta=await sharp(data).metadata();assert.equal(meta.exif,undefined);assert.equal(meta.xmp,undefined);assert.equal(meta.orientation,undefined);assert.equal(meta.space,'srgb');}});
+test('06.5 Sharp: transparency preserved, corrupt and oversized images rejected',async t=>{const dir=await fixture(t),png=path.join(dir,'alpha.png');await sharp({create:{width:30,height:40,channels:4,background:{r:200,g:170,b:0,alpha:0.4}}}).png().toFile(png);const output=path.join(dir,'alpha');const meta=await processImage(png,output);assert.equal(meta.large.width,30);assert.ok((await sharp(path.join(output,'large.webp')).metadata()).hasAlpha);const corrupt=path.join(dir,'bad.png');await writeFile(corrupt,Buffer.from([137,80,78,71,13,10,26,10,1,2,3]));await assert.rejects(convertImage(corrupt,path.join(dir,'bad')),{status:422});const huge=path.join(dir,'wide.png');await sharp({create:{width:12001,height:1,channels:3,background:'#fff'}}).png().toFile(huge);await assert.rejects(convertImage(huge,path.join(dir,'huge')),{status:422});});

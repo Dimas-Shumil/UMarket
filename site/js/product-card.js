@@ -9,7 +9,7 @@ export function productCard(product, from = location.pathname + location.search)
   const frames=product.cardPhotos?.length?product.cardPhotos:product.photos;
   if (frames[0]) {
     const img=create('img');
-    img.src=frames[0]; img.alt=product.name; img.loading='lazy'; img.decoding='async';
+    img.src=frames[0]; img.alt=product.photoLabels?.[0]||product.name; img.loading='lazy'; img.decoding='async';
     img.addEventListener('error', () => { visual.classList.remove('has-alt'); visual.replaceChildren(create('span','shop-photo-placeholder','Нет фото')); }, { once: true });
     visual.append(img);
   } else visual.append(create('span','shop-photo-placeholder','Нет фото'));

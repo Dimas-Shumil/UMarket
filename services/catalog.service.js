@@ -1,12 +1,13 @@
+import { uploadedUrl } from '../config/media.js';
 import { comparePrices, selectProducts } from '../site/js/catalog-model.js';
 
 const imageTypes = ['image/webp', 'image/jpeg', 'image/png', 'image/avif', 'image/gif'];
 const imageKey = /^(?:\/)?site\/images\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.(?:webp|jpe?g|png|avif|gif)$/i;
 const branchSelect = { publicSlug: true, name: true, city: true, address: true };
 const media = {
-  where: { asset: { access: 'PUBLIC', mimeType: { in: imageTypes } } },
+  where: { asset: { access: 'PUBLIC', state: 'READY', mimeType: { in: imageTypes } } },
   orderBy: [{ position: 'asc' }, { id: 'asc' }],
-  select: { caption: true, asset: { select: { objectKey: true } } },
+  select: { caption: true, altText: true, asset: { select: { id: true, objectKey: true, access: true, mimeType: true, storageKind: true, state: true } } },
 };
 const productSelect = {
   slug: true, name: true, description: true, manufacturer: true,
@@ -25,17 +26,18 @@ const itemSelect = {
 const publicStock = { status: 'AT_BRANCH', branch: { active: true } };
 const branchDto = ({ publicSlug, name, city, address }) => ({ id: publicSlug, name, city, address });
 
-export function publicImagePath(asset) {
+export function publicImagePath(asset, variant = 'medium') {
+  if (asset.storageKind === 'UPLOAD') return uploadedUrl(asset, variant);
   return asset.access === 'PUBLIC' && imageTypes.includes(asset.mimeType) && imageKey.test(asset.objectKey) ? '/' + asset.objectKey.replace(/^\//, '') : null;
 }
 const publishedCategory = { status: 'PUBLISHED' };
 export const publishedProduct = { status: 'PUBLISHED', category: publishedCategory };
 function project(product, item) {
   const photos = new Map();
-  for (const { asset, caption } of [...item.media, ...(item.condition === 'USED' ? [] : product.media)]) {
-    if (!imageKey.test(asset.objectKey)) continue;
-    const path = '/' + asset.objectKey.replace(/^\//, '');
-    if (!photos.has(path)) photos.set(path, caption);
+  for (const { asset, caption, altText } of [...item.media, ...(item.condition === 'USED' ? [] : product.media)]) {
+    const path = publicImagePath(asset);
+    if (!path) continue;
+    if (!photos.has(path)) photos.set(path, {label:altText ?? caption,large:publicImagePath(asset,'large'),thumb:publicImagePath(asset,'thumb')});
   }
   const stoneKinds = [...new Set(item.stones.map(stone => stone.kind))];
   const price = item.priceKopecks;
@@ -51,8 +53,9 @@ function project(product, item) {
     condition: item.condition.toLowerCase(), conditionDescription: item.conditionDescription,
     defects: item.defects, completeness: item.completeness,
     price: price === null ? null : price <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(price) : price.toString(),
-    branches: [item.branch.publicSlug], photos: [...photos.keys()], photoLabels: [...photos.values()],
-    cardPhotos: [...photos.keys()].slice(0, 2),
+    branches: [item.branch.publicSlug], photos: [...photos.keys()], photoLabels: [...photos.values()].map(p=>p.label),
+    largePhotos: [...photos.values()].map(p=>p.large),
+    cardPhotos: [...photos.values()].slice(0,2).map(p=>p.thumb),
   };
 }
 

@@ -96,4 +96,14 @@ async function dashboard() {
 }
 if (document.body.dataset.adminPage === 'login') void login();
 else if (document.body.dataset.adminPage === 'dashboard') void dashboard();
+export function uploadPhoto(path,file,operationId,progress){
+  return new Promise((resolve,reject)=>{
+    const xhr=new XMLHttpRequest();xhr.open('POST','/api/admin'+path);xhr.timeout=210000;
+    xhr.setRequestHeader('X-CSRF-Token',csrf||'');xhr.setRequestHeader('X-Upload-Id',operationId);
+    xhr.upload.onprogress=e=>{if(e.lengthComputable)progress(Math.round(e.loaded/e.total*100));};
+    xhr.onload=()=>{let body;try{body=JSON.parse(xhr.responseText);}catch{body={};}if(xhr.status>=200&&xhr.status<300)resolve(body);else reject(Object.assign(new Error(body.error?.message||'Ошибка загрузки'),{status:xhr.status}));};
+    xhr.onerror=xhr.ontimeout=xhr.onabort=()=>reject(new Error('Связь прервана. Можно повторить загрузку.'));
+    const body=new FormData();body.append('photo',file);xhr.send(body);
+  });
+}
 export { request, context, goLogin, roleNames };

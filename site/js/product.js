@@ -33,13 +33,13 @@ function render(product,branches,demo){
   product.photos.forEach((url,i)=>{
     const button=el('button','product-photo');
     button.type='button';
-    button.setAttribute('aria-label','Увеличить: '+(product.photoLabels?.[i] ?? 'фото '+(i+1)));
+    button.setAttribute('aria-label','Увеличить: '+(product.photoLabels?.[i] || 'фото '+(i+1)));
     const img=el('img');
-    img.src=url; img.alt=product.name+' — '+(product.photoLabels?.[i] ?? 'фото '+(i+1));
+    img.src=url; img.alt=product.name+' — '+(product.photoLabels?.[i] || 'фото '+(i+1));
     if(i) img.loading='lazy';
     img.addEventListener('error', () => { button.disabled = true; button.replaceChildren(el('span','shop-photo-placeholder','Фото недоступно')); }, { once: true });
     button.append(img);
-    button.addEventListener('click',()=>{zoom.src=url; zoom.alt=img.alt; photoDialog.showModal();});
+    button.addEventListener('click',()=>{zoom.src=product.largePhotos?.[i]||url; zoom.alt=img.alt; photoDialog.showModal();});
     gallery.append(button);
     const dot=el('button','dot');
     dot.type='button';

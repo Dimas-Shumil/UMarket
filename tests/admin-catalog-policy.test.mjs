@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { slugify,nextStatus,CatalogConflict,same,assertDirectoryDeletable } from '../services/admin-catalog-policy.js';
+import { slugify,nextStatus,CatalogConflict,same,assertDirectoryDeletable,assertProductDeletable } from '../services/admin-catalog-policy.js';
 import { project,createCatalog,publicImagePath } from '../services/catalog.service.js';
 import { catalogTabKey } from '../site/js/catalog-model.js';
 
@@ -50,4 +50,9 @@ test('06.4: only unused custom categories and collections can be deleted',()=>{
   assert.throws(()=>assertDirectoryDeletable(kind,{isSystem:false,_count:{products:1}}),CatalogConflict);
  }
  assert.throws(()=>assertDirectoryDeletable('product',{isSystem:false,_count:{products:0}}),CatalogConflict);
+});
+
+test('06.5: product deletion only without physical items or customer favorites',()=>{
+ for(const status of ['DRAFT','PUBLISHED','ARCHIVED']) assert.doesNotThrow(()=>assertProductDeletable({status,_count:{items:0,favorites:0}}));
+ for(const counts of [{items:1,favorites:0},{items:0,favorites:1},{items:1,favorites:1},{}]) assert.throws(()=>assertProductDeletable({_count:counts}),CatalogConflict);
 });

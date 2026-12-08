@@ -1,3 +1,4 @@
+import { attachPublicMedia } from './routes/admin-media.routes.js';
 import express from 'express';
 import { previewCatalog, publicCatalogRoutes } from './routes/public-catalog.routes.js';
 import pinoHttp from 'pino-http';
@@ -39,6 +40,7 @@ export function createApp({ env, probe, logger = createLogger(env), rateLimitOpt
   if (admin) {
     app.use('/api/admin', admin.api);
     app.use('/admin', admin.pages);
+    if (admin.media) attachPublicMedia(app, admin.media);
   }
   if (apiRouter) app.use('/api', apiRouter);
   const demo = env.NODE_ENV === 'development' && env.CATALOG_DEMO === true;

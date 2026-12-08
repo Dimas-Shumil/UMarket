@@ -77,7 +77,7 @@ export function itemRow(item,branches=[],compact=false) {
   const frame = product?.cardPhotos?.[0] || product?.photos?.[0];
   if (frame) {
     const photo=make('a','shopping-item__photo'); photo.href=productLink(product).href;
-    const img=make('img');img.src=frame;img.alt=product.name;img.loading='lazy';
+    const img=make('img');img.src=frame;img.alt=product.photoLabels?.[0]||product.name;img.loading='lazy';
     img.addEventListener('error', () => { photo.classList.add('shopping-item__placeholder'); photo.replaceChildren('Нет фото'); }, { once: true });
     photo.append(img);article.append(photo);
   } else article.append(make('div','shopping-item__photo shopping-item__placeholder','Нет фото'));

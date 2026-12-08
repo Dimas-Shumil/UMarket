@@ -1,3 +1,4 @@
+import { mediaEditor } from './admin-media.js';
 import { request, context, goLogin, roleNames } from './admin.js';
 const $=id=>document.getElementById(id), el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
 const pageType=document.body.dataset.catalogPage, product=pageType.startsWith('product'), endpoint='/'+(product?'products':pageType), isEditor=pageType==='product-edit';
@@ -5,9 +6,11 @@ const form=$('record'), fields=form.elements, labels={DRAFT:'Черновик',P
 let row=null, draftId=null, baseline='', busy=false, page=1, total=0, itemsPage=1, categories=[], collections=[], latest=null, listRevision=0, itemRevision=0, editorRevision=0;
 const notice=msg=>{$('notice').textContent=msg;}, feedback=msg=>{$('feedback').textContent=msg;};
 function fail(e){if(e.status===401){goLogin();return;} notice(e.message||'Ошибка запроса.');}
-function dirty(){return !$('editor').hidden&&JSON.stringify(payload())!==baseline;}
-function allowLeave(){return !busy&&(!dirty()||confirm('Отменить несохранённые изменения?'));}
-window.addEventListener('beforeunload',event=>{if(dirty()||busy){event.preventDefault();event.returnValue='';}});
+function mainDirty(){return !$('editor').hidden&&JSON.stringify(payload())!==baseline;}
+function dirty(){return mainDirty()||!!media?.dirty();}
+const media=mediaEditor({getRecord:()=>row,mainDirty,lock,onSaved:async()=>{const current=await request(endpoint+'/'+row.id);display(current);showTab('media');await media.load();}});
+function allowLeave(){return !busy&&!media?.busy()&&(!dirty()||confirm('Отменить несохранённые изменения?'));}
+window.addEventListener('beforeunload',event=>{if(dirty()||busy||media?.busy()){event.preventDefault();event.returnValue='';}});
 function payload(){
  const common={name:fields.name.value.trim(),description:fields.description.value.trim()||null};
  if(product){common.manufacturer=fields.manufacturer.value.trim()||null;common.categoryId=fields.categoryId.value;common.collectionIds=[...$('groups').querySelectorAll('input:checked')].map(i=>i.value).sort();}
@@ -28,21 +31,24 @@ function display(r){++itemRevision;++editorRevision;row=r;draftId=r?.id||crypto.
  $('editor-title').textContent=r?'Редактирование':'Новая карточка';$('record-status').textContent=r?labels[r.status]+(r.isSystem?' · Системная':product&&r.status==='PUBLISHED'?(r.visible?' · Видна на сайте':' · Ожидает наличия'):'')+' · Версия '+r.version:'Черновик';
  fields.name.value=r?.name||'';fields.name.readOnly=!!r?.isSystem;fields.slug.value=r?.slug||'';fields.slug.readOnly=!!r;fields.description.value=r?.description||'';fields.sortOrder.value=r?.sortOrder??0;
  $('sort-field').hidden=product;$('product-fields').hidden=$('tabs').hidden=!product;
- if(product){fields.manufacturer.value=r?.manufacturer||'';options(fields.categoryId,categories.filter(c=>c.status!=='ARCHIVED'||c.id===r?.categoryId),'Выберите категорию',r?.categoryId);$('groups').replaceChildren();for(const c of collections.filter(c=>c.status!=='ARCHIVED'||r?.collectionIds.includes(c.id))){const label=el('label');const input=el('input');input.type='checkbox';input.value=c.id;input.checked=r?.collectionIds.includes(c.id)||false;label.append(input,document.createTextNode(c.name+(c.status==='PUBLISHED'?'':' · '+labels[c.status])));$('groups').append(label);}photos($('photos'),r?.photos||[]);$('items').replaceChildren(el('p',r?'Откройте вкладку для просмотра экземпляров.':'Сначала сохраните карточку.','muted'));$('more-items').hidden=true;}
+ if(product){fields.manufacturer.value=r?.manufacturer||'';options(fields.categoryId,categories.filter(c=>c.status!=='ARCHIVED'||c.id===r?.categoryId),'Выберите категорию',r?.categoryId);$('groups').replaceChildren();for(const c of collections.filter(c=>c.status!=='ARCHIVED'||r?.collectionIds.includes(c.id))){const label=el('label');const input=el('input');input.type='checkbox';input.value=c.id;input.checked=r?.collectionIds.includes(c.id)||false;label.append(input,document.createTextNode(c.name+(c.status==='PUBLISHED'?'':' · '+labels[c.status])));$('groups').append(label);}if(media)media.reset(r);else photos($('photos'),r?.photos||[]);$('items').replaceChildren(el('p',r?'Откройте вкладку для просмотра экземпляров.':'Сначала сохраните карточку.','muted'));$('more-items').hidden=true;}
  showTab('main');$('record-fields').disabled=r?.status==='ARCHIVED';$('save').hidden=r?.status==='ARCHIVED';$('commands').replaceChildren();
- if(r&&!r.isSystem){const commands={DRAFT:[['publish','Опубликовать'],['archive','Архивировать']],PUBLISHED:[['unpublish','Снять с публикации'],['archive','Архивировать']],ARCHIVED:[['restore','Восстановить в черновики']]};for(const [action,title] of commands[r.status]){const b=el('button',title,'subtle');b.type='button';b.addEventListener('click',()=>command(action,title));$('commands').append(b);}if(!product){const b=el('button','Удалить','danger-button');b.type='button';b.addEventListener('click',removeDirectory);$('commands').append(b);}}
+ if(r&&!r.isSystem){const commands={DRAFT:[['publish','Опубликовать'],['archive','Архивировать']],PUBLISHED:[['unpublish','Снять с публикации'],['archive','Архивировать']],ARCHIVED:[['restore','Восстановить в черновики']]};for(const [action,title] of commands[r.status]){const b=el('button',title,'subtle');b.type='button';b.addEventListener('click',()=>command(action,title));$('commands').append(b);}{const b=el('button',product?'Удалить изделие':'Удалить','danger-button');b.type='button';b.addEventListener('click',removeRecord);$('commands').append(b);}}
  baseline=JSON.stringify(payload());notice('');
 }
 function lock(value){busy=value;for(const b of document.querySelectorAll('#editor button'))b.disabled=value;$('record-fields').disabled=value||row?.status==='ARCHIVED';}
-async function save(){if(busy)return;if(!form.reportValidity())return;if(product&&!fields.categoryId.value){showTab('main');feedback('Выберите категорию.');return;}const body=payload();lock(true);feedback('');try{const result=await request(endpoint+(row?'/'+row.id:''),row?'PATCH':'POST',body);display(result);if(isEditor&&location.pathname.endsWith('/new'))history.replaceState(null,'','/admin/products/'+result.id+'/edit');feedback('Сохранено.');}catch(e){if(e.status===401)return goLogin();feedback(e.message);$('compare').hidden=!(row&&e.status===409);if(!row&&e.status!==409)feedback(e.message+' Повторное сохранение использует тот же идентификатор.');}finally{lock(false);}}
-async function command(action,title){if(busy||!row)return;if(dirty()){feedback('Сначала сохраните или отмените изменения.');return;}if(!confirm(title+'?'))return;lock(true);try{display(await request(endpoint+'/'+row.id+'/'+action,'POST',{version:row.version}));feedback('Статус обновлён.');}catch(e){feedback(e.message);$('compare').hidden=e.status!==409;if(e.status===401)goLogin();}finally{lock(false);}}
-async function removeDirectory(){
- if(busy||!row||product||row.isSystem)return;
+async function save(){if(busy||media?.busy())return;if(media?.dirty()){feedback('Сначала сохраните или отмените изменения фотографий.');return;}if(!form.reportValidity())return;if(product&&!fields.categoryId.value){showTab('main');feedback('Выберите категорию.');return;}const body=payload();lock(true);feedback('');try{const result=await request(endpoint+(row?'/'+row.id:''),row?'PATCH':'POST',body);display(result);if(isEditor&&location.pathname.endsWith('/new'))history.replaceState(null,'','/admin/products/'+result.id+'/edit');feedback('Сохранено.');}catch(e){if(e.status===401)return goLogin();feedback(e.message);$('compare').hidden=!(row&&e.status===409);if(!row&&e.status!==409)feedback(e.message+' Повторное сохранение использует тот же идентификатор.');}finally{lock(false);}}
+async function command(action,title){if(busy||media?.busy()||!row)return;if(dirty()){feedback('Сначала сохраните или отмените изменения.');return;}if(!confirm(title+'?'))return;lock(true);try{display(await request(endpoint+'/'+row.id+'/'+action,'POST',{version:row.version}));feedback('Статус обновлён.');}catch(e){feedback(e.message);$('compare').hidden=e.status!==409;if(e.status===401)goLogin();}finally{lock(false);}}
+async function removeRecord(){
+ if(busy||media?.busy()||!row||row.isSystem)return;
  if(dirty()){feedback('Сначала сохраните или отмените изменения.');return;}
- if(row._count.products>0){feedback(pageType==='categories'?'Перенесите все связанные изделия в другую категорию.':'Сначала исключите все связанные изделия из коллекции.');return;}
- if(!confirm('Удалить «'+row.name+'» навсегда? Восстановить запись из архива будет невозможно.'))return;
+ if(product&&row._count.items>0){feedback('У изделия есть физические экземпляры. Используйте архивирование.');return;}
+ if(product&&row._count.favorites>0){feedback('Изделие есть в избранном покупателей. Используйте архивирование.');return;}
+ if(!product&&row._count.products>0){feedback(pageType==='categories'?'Перенесите все связанные изделия в другую категорию.':'Сначала исключите все связанные изделия из коллекции.');return;}
+ if(!confirm('Удалить «'+row.name+'» навсегда? Восстановить запись будет невозможно.'+(product?' Неиспользуемые загруженные фотографии будут поставлены в очередь на очистку.':'')))return;
  lock(true);feedback('');try{
   await request(endpoint+'/'+row.id,'DELETE',{version:row.version});
+  if(isEditor){baseline=JSON.stringify(payload());lock(false);location.replace('/admin/products');return;}
   ++editorRevision;row=null;baseline='';$('editor').hidden=true;$('catalog-list').hidden=$('create').hidden=false;
   await list();
  }catch(e){feedback(e.status===404?'Запись уже отсутствует. Вернитесь к списку.':e.message);$('compare').hidden=e.status!==409;if(e.status===401)goLogin();}finally{lock(false);}
@@ -54,9 +60,9 @@ $('cancel').onclick=()=>{if(!allowLeave())return;baseline=JSON.stringify(payload
 form.addEventListener('submit',e=>{e.preventDefault();void save();});
 // Name/slug and category validation must remain accessible even when another tab is selected.
 form.addEventListener('invalid',()=>showTab('main'),true);
-for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>{showTab(b.dataset.tab);if(b.dataset.tab==='items'&&row)void showItems().catch(e=>{feedback(e.message);$('more-items').disabled=false;});};$('more-items').onclick=()=>void showItems(false).catch(e=>{feedback(e.message);$('more-items').disabled=false;});
+for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>{showTab(b.dataset.tab);if(b.dataset.tab==='media')void media?.load();if(b.dataset.tab==='items'&&row)void showItems().catch(e=>{feedback(e.message);$('more-items').disabled=false;});};$('more-items').onclick=()=>void showItems(false).catch(e=>{feedback(e.message);$('more-items').disabled=false;});
 $('compare').onclick=async()=>{try{latest=await request(endpoint+'/'+row.id);$('current').textContent=JSON.stringify({версия:latest.version,название:latest.name,описание:latest.description,статус:labels[latest.status],...(product?{производитель:latest.manufacturer,категория:latest.category.name,коллекции:latest.collections.map(x=>x.name)}:{порядок:latest.sortOrder})},null,2);$('comparison').hidden=false;}catch(e){feedback(e.message);}};
-$('reload').onclick=async()=>{if(!confirm('Заменить несохранённые данные актуальной версией?'))return;try{if(product)await loadDirectories();display(await request(endpoint+'/'+row.id));}catch(e){feedback(e.message);}};
+$('reload').onclick=async()=>{if(busy||media?.busy())return;if(media?.dirty()){feedback('Сначала отмените несохранённые изменения фотографий.');return;}if(!confirm('Заменить несохранённые данные актуальной версией?'))return;try{if(product)await loadDirectories();display(await request(endpoint+'/'+row.id));}catch(e){feedback(e.message);}};
 $('logout').onclick=async()=>{if(!allowLeave())return;try{await request('/auth/logout','POST');baseline=JSON.stringify(payload());goLogin();}catch(e){fail(e);}};
 async function init(){try{if(!(await context()).authenticated)return goLogin();const me=await request('/me');if(me.role!=='OWNER')return goLogin();$('identity').textContent=me.email+' · '+roleNames[me.role];$('logout').disabled=false;await loadDirectories();if(isEditor){const id=location.pathname.split('/')[3];display(id==='new'?null:await request(endpoint+'/'+id));}else{$('catalog-list').hidden=$('create').hidden=false;$('product-filters').hidden=!product;await list();}}catch(e){fail(e);}}
 void init();

@@ -23,3 +23,9 @@ export function assertDirectoryDeletable(kind, row) {
     ? 'Перенесите все связанные изделия в другую категорию, включая черновики и архивные карточки.'
     : 'Сначала исключите все связанные изделия из коллекции, включая черновики и архивные карточки.');
 }
+
+// A Product is not a disposable directory once it has any physical or customer references.
+export function assertProductDeletable(row) {
+  if (row._count?.items !== 0) conflict('У изделия есть физические экземпляры. Используйте архивирование.');
+  if (row._count?.favorites !== 0) conflict('Изделие есть в избранном покупателей. Используйте архивирование.');
+}

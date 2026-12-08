@@ -19,6 +19,7 @@ export function createSecurityMiddleware(env) {
   return (req, res, next) => secure(req, res, (error) => {
     if (error) return next(error);
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (req.path.startsWith('/admin/')) res.setHeader('Content-Security-Policy', res.getHeader('Content-Security-Policy').replace("img-src 'self'", "img-src 'self' blob:"));
     next();
   });
 }

@@ -411,6 +411,17 @@ model ItemPriceHistory {
 }
 
 model Asset {
+  storageKind       String         @default("STATIC")
+  state             String         @default("READY")
+  width             Int?
+  height            Int?
+  variants          Json?
+  createdAt         DateTime       @default(now()) @db.Timestamptz(3)
+  createdById       String?        @db.Uuid
+  expiresAt         DateTime?      @db.Timestamptz(3)
+  uploadOperationId String?        @unique @db.Uuid
+  uploadScope       String?
+  inputChecksum     String?
   id                String         @id @default(uuid()) @db.Uuid
   objectKey         String         @unique
   mimeType          String
@@ -421,9 +432,13 @@ model Asset {
   itemMediaLinks    ItemMedia[]
   branchMediaLinks  BranchMedia[]
   itemDocumentLinks ItemDocument[]
+
+  @@index([state, expiresAt])
+  @@index([createdById, state])
 }
 
 model ProductMedia {
+  altText   String?
   id        String  @id @default(uuid()) @db.Uuid
   kind      String
   position  Int     @default(0)
@@ -434,9 +449,12 @@ model ProductMedia {
   asset     Asset   @relation(fields: [assetId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@unique([productId, assetId])
+  @@unique([productId, position])
+  @@index([assetId])
 }
 
 model ItemMedia {
+  altText   String?
   id       String  @id @default(uuid()) @db.Uuid
   kind     String
   position Int     @default(0)
@@ -447,6 +465,8 @@ model ItemMedia {
   asset    Asset   @relation(fields: [assetId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@unique([itemId, assetId])
+  @@unique([itemId, position])
+  @@index([assetId])
 }
 
 model BranchMedia {
@@ -460,6 +480,7 @@ model BranchMedia {
   asset    Asset   @relation(fields: [assetId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@unique([branchId, assetId])
+  @@index([assetId])
 }
 
 model ItemDocument {
@@ -473,6 +494,7 @@ model ItemDocument {
   asset    Asset   @relation(fields: [assetId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@unique([itemId, assetId])
+  @@index([assetId])
 }
 
 model ShoppingImport {

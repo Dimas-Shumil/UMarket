@@ -36,7 +36,7 @@ function showEmpty(message, retry=false){
 function itemRow(item){
   const row=make('article','checkout-item');const p=item.product;
   const photo=make('div','checkout-photo');const path=p?.cardPhotos?.[0]||p?.photos?.[0];
-  if(typeof path==='string'&&path.startsWith('/site/images/')){const img=make('img');img.src=path;img.alt=p.name;img.loading='lazy';photo.append(img);}else photo.textContent='Нет фото';
+  if(typeof path==='string'&&(path.startsWith('/site/images/')||/^\/media\/[0-9a-f-]{36}\/thumb\.webp$/i.test(path))){const img=make('img');img.src=path;img.alt=p.photoLabels?.[0]||p.name;img.loading='lazy';photo.append(img);}else photo.textContent='Нет фото';
   const info=make('div','checkout-item-info');info.append(make('p','checkout-item-name',p?.name||'Изделие недоступно'));
   if(p){info.append(make('p','checkout-note','Арт. '+p.sku),make('p','checkout-note',[p.metal,p.fineness,p.size?'Размер '+p.size:null].filter(Boolean).join(' · ')));if(p.condition==='used')info.append(make('p','checkout-note','Бывшее в употреблении'));}
   const valid=p&&Number.isSafeInteger(p.price)&&p.price>0&&p.branches?.length;

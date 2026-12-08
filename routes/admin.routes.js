@@ -1,3 +1,4 @@
+import { attachMedia } from './admin-media.routes.js';
 import { attachCatalog } from './admin-catalog.routes.js';
 import { attachBranches } from './branches.routes.js';
 import express from 'express';
@@ -42,6 +43,7 @@ export function adminRoutes(db, security, env) {
   });
   attachStaff(api, db, security, guard, limit);
   attachCatalog(api, db, guard);
+  const media = env.NODE_ENV === 'test' && !env.UPLOADS_DIR ? null : attachMedia(api, db, guard, env);
   const ownerPage = name => [guard.load, async (req,res) => {
     const employee = await guard.employee(req);
     if (!employee) { guard.clear(res); return res.redirect('/admin/login'); }
@@ -67,5 +69,5 @@ export function adminRoutes(db, security, env) {
     if (!await guard.employee(req)) { guard.clear(res); return res.redirect('/admin/login'); }
     res.sendFile(file('dashboard'));
   });
-  return { api, pages };
+  return { api, pages, media };
 }

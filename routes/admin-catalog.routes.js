@@ -12,7 +12,7 @@ export function attachCatalog(api,db,guard) {
     api.get(base+'/:catalogId',async(req,res)=>res.json(await catalogDetail(db,kind,req.params.catalogId)));
     if(kind==='product')api.get(base+'/:catalogId/items',async(req,res)=>{const parsed=filters.safeParse(req.query);if(!parsed.success)reject(400);res.json(await catalogItems(db,req.params.catalogId,parsed.data));});
     const commands=[['post',base,'CREATED',s.create],['patch',base+'/:catalogId','UPDATED',s.patch],...Object.entries({publish:'PUBLISHED',unpublish:'UNPUBLISHED',archive:'ARCHIVED',restore:'RESTORED'}).map(([route,action])=>['post',base+'/:catalogId/'+route,action,s.revision])];
-    if(kind!=='product') commands.push(['delete',base+'/:catalogId','DELETED',s.revision]);
+    commands.push(['delete',base+'/:catalogId','DELETED',s.revision]);
     for(const [method,url,action,schema] of commands)api[method](url,guard.requireCsrf,async(req,res)=>{
       const parsed=schema.safeParse(req.body);
       if(!parsed.success)return res.status(400).json({error:{code:'INVALID_CATALOG',message:'Проверьте поля карточки.',fields:parsed.error.issues.map(i=>i.path.join('.'))}});
