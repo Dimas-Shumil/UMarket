@@ -1,5 +1,4 @@
 import { accessibleBranches, staffRoles } from '../middleware/roles.js';
-import { reject } from './auth.service.js';
 
 const branchSelect = { id: true, code: true, name: true, city: true, address: true };
 export async function currentEmployee(db, session) {
@@ -15,11 +14,6 @@ export function adminService(db) {
     me: employee => ({ email: employee.user.email, role: employee.role }),
     async branches(employee) {
       return { branches: await db.branch.findMany({ where: accessibleBranches(employee), select: branchSelect, orderBy: [{ name: 'asc' }, { id: 'asc' }] }) };
-    },
-    async branch(employee, id) {
-      const branch = await db.branch.findFirst({ where: { ...accessibleBranches(employee), id }, select: branchSelect });
-      if (!branch) reject(404);
-      return branch;
     },
   };
 }

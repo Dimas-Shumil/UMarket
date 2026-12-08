@@ -44,7 +44,7 @@ export async function snapshot(tx, session) {
     favorites: { orderBy, include: { product: { select: { ...productSelect, status: true,
       items: { where: publicStock, select: itemSelect } } } } },
     cart: { orderBy, include: { item: { select: { ...itemSelect, status: true,
-      branch: { select: { code: true, name: true, address: true, city: true, active: true } },
+      branch: { select: { publicSlug: true, name: true, address: true, city: true, active: true } },
       product: { select: { ...productSelect, status: true } } } } } },
   } });
   if (!list || list.mergedAt) return result;
@@ -63,7 +63,7 @@ export async function snapshot(tx, session) {
     else if (item.status === 'SOLD') reason = 'Продано';
     else if (item.status === 'IN_TRANSIT') reason = 'В перемещении';
     else if (atBranch) reason = item.priceKopecks === null ? 'Цена не указана' : null;
-    if (atBranch) branches.set(item.branch.code, branchDto(item.branch));
+    if (atBranch) branches.set(item.branch.publicSlug, branchDto(item.branch));
     if (!reason) sum += item.priceKopecks;
     result.cart.push({ id, key: published ? item.sku : null, reason,
       product: atBranch ? project(item.product, item) : null });

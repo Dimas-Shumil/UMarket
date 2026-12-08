@@ -38,7 +38,7 @@ test('05.4: public catalog and item availability on PostgreSQL', async () => {
         const secondBranch = await tx.branch.findUniqueOrThrow({ where: { code: 'abakan-chertygasheva' } });
         const token = 'i' + crypto.randomUUID();
         const hiddenBranch = await tx.branch.create({ data: {
-          code: token, name: 'Служебное место', city: 'Абакан', address: 'Тест', timezone: 'Asia/Krasnoyarsk', active: false,
+          code: token, name: 'Служебное место', city: 'Абакан', address: 'Тест', timezone: 'Asia/Krasnoyarsk', active: true,
         } });
         const category = await tx.category.create({ data: { slug: token, name: 'Кольца' } });
         const collection = await tx.collection.create({ data: { slug: token, name: 'Тестовая коллекция' } });
@@ -68,6 +68,8 @@ test('05.4: public catalog and item availability on PostgreSQL', async () => {
         await item(draft, 'draft', firstBranch.id, 100000n);
         await item(archive, 'archived', firstBranch.id, 100000n);
         await item(inactive, 'inactive', hiddenBranch.id, 100000n);
+        // Simulate pre-06.3 stock left at an inactive location.
+        await tx.branch.update({ where: { id: hiddenBranch.id }, data: { active: false } });
         const asset = (key, access, mimeType = 'image/webp') => tx.asset.create({
           data: { objectKey: key, access, mimeType, sizeBytes: 123n, checksum: token },
         });

@@ -112,7 +112,7 @@ test('06.1: staff login, scope isolation, live RBAC and owner bootstrap', async 
   assert.deepEqual(await list(ownerSession), branches.filter(x => x.id !== inactive.id).map(x => x.id).sort());
   assert.equal(await canAccessBranch(db, owner.userId, b.id, ['OWNER']), true);
   assert.equal((await api('/branches/' + b.id, ownerSession)).status, 200);
-  assert.equal((await api('/branches/' + inactive.id, ownerSession)).status, 404);
+  assert.equal((await api('/branches/' + inactive.id, ownerSession)).status, 200);
   assert.equal((await shop('/auth/login', await buyerContext(), 'POST', { email: owner.user.email, password })).status, 401);
   const managerBuyer = await buyerLogin(manager.email);
   await db.product.create({ data: { slug: 'test-061-ring', name: 'Тестовое кольцо', status: 'PUBLISHED',
@@ -131,7 +131,9 @@ test('06.1: staff login, scope isolation, live RBAC and owner bootstrap', async 
   assert.deepEqual(await (await api('/me', m)).json(), { email: manager.email, role: 'MANAGER' });
   assert.deepEqual(await (await api('/me', s)).json(), { email: staff.email, role: 'STAFF' });
   const detail = await api('/branches/' + a.id, m);
-  assert.deepEqual(await detail.json(), { id: a.id, code: a.code, name: a.name, city: a.city, address: a.address });
+  const scoped = await detail.json();
+  for (const key of ['id','code','name','city','address']) assert.equal(scoped[key], a[key]);
+  for (const key of ['employees','stock','version']) assert.ok(!(key in scoped));
   for (const id of [b.id, inactive.id, randomUUID(), 'not-a-uuid']) assert.equal((await api('/branches/' + id, m)).status, 404);
   assert.equal((await api('/branches/' + a.id, s)).status, 404);
   const copiedAdmin = { ...m, cookie: m.cookie.replace('um_admin_session=', 'um_session=') };

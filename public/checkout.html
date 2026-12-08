@@ -11,6 +11,8 @@
   <script type="module" src="/site/js/main.js"></script>
   <link rel="stylesheet" href="/site/css/checkout.min.css">
   <script type="module" src="/site/js/checkout.js"></script>
+<script type="module" src="/site/js/store-directory.js"></script>
+<link rel="stylesheet" href="/site/css/information.min.css">
 </head>
 <body id="top" class="shop-body checkout-body">
   <a class="skip-link" href="#main">К содержанию</a>
@@ -128,7 +130,7 @@
     <section class="checkout-complete product-actions" data-checkout-complete hidden tabindex="-1"><h2>Демо-оформление завершено</h2><p>Вы прошли все шаги оформления. Заказ не создан, изделия не зарезервированы, оплата не произведена. Корзина сохранена.</p><div data-complete-actions></div></section>
     <details class="checkout-preview" data-payment-preview hidden><summary>Предпросмотр будущих платёжных состояний (демо)</summary><label class="checkout-control">Тестовое состояние<select id="paymentState"><option value="pending">Ожидание</option><option value="success">Успех</option><option value="error">Ошибка</option><option value="cancel">Отмена</option></select></label><div role="status" data-payment-state></div><p class="checkout-note">Это только предпросмотр интерфейса, не платёжная операция.</p></details>
     <noscript>Для демонстрационного оформления включите JavaScript. <a href="/cart">Вернуться в корзину</a></noscript>
-  </main>
+  <section class="info-section" data-directory="pickup"><h2>Пункты самовывоза</h2><p role="status">Загрузка филиалов…</p><div class="info-grid"></div></section></main>
   <footer class="store-footer">
     <div class="shell store-footer__layout">
       <div><a class="wordmark" href="/" aria-label="Ювелирный Маркет, главная"><span>Ювелирный</span><span>Маркет</span></a></div>

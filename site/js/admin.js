@@ -6,7 +6,10 @@ async function request(path, method = 'GET', body) {
   const response = await fetch('/api/admin' + path, { method, credentials: 'same-origin', cache: 'no-store',
     headers: method === 'GET' ? {} : { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf || '' },
     ...(body ? { body: JSON.stringify(body) } : {}) });
-  if (!response.ok) throw Object.assign(new Error('Request failed'), { status: response.status });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw Object.assign(new Error(payload.error?.message || 'Не удалось выполнить запрос.'), { status: response.status, fields:payload.error?.fields });
+  }
   return response.status === 204 ? null : response.json();
 }
 async function context() {

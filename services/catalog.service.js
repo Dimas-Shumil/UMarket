@@ -2,7 +2,7 @@ import { comparePrices, selectProducts } from '../site/js/catalog-model.js';
 
 const imageTypes = ['image/webp', 'image/jpeg', 'image/png', 'image/avif', 'image/gif'];
 const imageKey = /^(?:\/)?site\/images\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.(?:webp|jpe?g|png|avif|gif)$/i;
-const branchSelect = { code: true, name: true, city: true, address: true };
+const branchSelect = { publicSlug: true, name: true, city: true, address: true };
 const media = {
   where: { asset: { access: 'PUBLIC', mimeType: { in: imageTypes } } },
   orderBy: [{ position: 'asc' }, { id: 'asc' }],
@@ -23,7 +23,7 @@ const itemSelect = {
   media,
 };
 const publicStock = { status: 'AT_BRANCH', branch: { active: true } };
-const branchDto = ({ code, name, city, address }) => ({ id: code, name, city, address });
+const branchDto = ({ publicSlug, name, city, address }) => ({ id: publicSlug, name, city, address });
 
 function project(product, item) {
   const photos = new Map();
@@ -46,7 +46,7 @@ function project(product, item) {
     condition: item.condition.toLowerCase(), conditionDescription: item.conditionDescription,
     defects: item.defects, completeness: item.completeness,
     price: price === null ? null : price <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(price) : price.toString(),
-    branches: [item.branch.code], photos: [...photos.keys()], photoLabels: [...photos.values()],
+    branches: [item.branch.publicSlug], photos: [...photos.keys()], photoLabels: [...photos.values()],
     cardPhotos: [...photos.keys()].slice(0, 2),
   };
 }
@@ -91,7 +91,7 @@ export function createCatalog(prisma) {
         const requested = params.getAll('item');
         const stock = {
           ...publicStock,
-          ...(branch && { branch: { active: true, code: branch } }),
+          ...(branch && { branch: { active: true, publicSlug: branch } }),
           ...(requested.length && { sku: { in: requested } }),
         };
         const records = await findProducts(db, {
@@ -99,7 +99,7 @@ export function createCatalog(prisma) {
           ...(collection && { collections: { some: { collection: { slug: collection } } } }),
         }, stock);
         const branches = await db.branch.findMany({
-          where: { active: true }, orderBy: { code: 'asc' }, select: branchSelect,
+          where: { active: true }, orderBy: [{ sortOrder: 'asc' }, { publicSlug: 'asc' }], select: branchSelect,
         });
         let metadata = {};
         if (params.get('facets') === '1') {
@@ -132,7 +132,7 @@ export function createCatalog(prisma) {
         const items = record.items.map(item => project(record, item));
         const product = sku === null ? representative(items) : items.find(item => item.sku === sku);
         if (!product) return { demo: false, product: null, branches: [], related: [], alternative: Boolean(sku) };
-        const branches = new Map(record.items.map(item => [item.branch.code, branchDto(item.branch)]));
+        const branches = new Map(record.items.map(item => [item.branch.publicSlug, branchDto(item.branch)]));
         const recommendations = [];
         if (related) {
           const others = await findProducts(db, {

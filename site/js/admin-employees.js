@@ -174,6 +174,12 @@ async function init() {
     find('[data-admin-email]').textContent = me.email;
     ({ branches } = await request('/branches')); branches = branches.map(b => ({ ...b, active: true }));
     for (const branch of branches) { const opt = document.createElement('option'); opt.value = branch.id; opt.textContent = branch.name; filters.elements.branchId.append(opt); }
+    const requested = new URLSearchParams(location.search).get('branchId');
+    if (requested && !branches.some(b => b.id === requested)) {
+      const branch = await request('/branches/' + encodeURIComponent(requested));
+      filters.elements.branchId.add(new Option(branch.name, branch.id));
+    }
+    if (requested) filters.elements.branchId.value = requested;
     find('[data-admin-content]').hidden = false; find('[data-create]').disabled = false; find('[data-admin-logout]').disabled = false; await refresh();
   } catch (error) { fail(error); }
 }

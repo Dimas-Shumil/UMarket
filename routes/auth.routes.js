@@ -1,3 +1,4 @@
+import { directoryHandler } from './branches.routes.js';
 import { attachShopping } from './shopping.routes.js';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
@@ -16,6 +17,7 @@ const input = (shape, req) => {
 };
 export function authRouter(db, security, env) {
   const api = express.Router(), auth = authService(db, security);
+  api.get('/branches', directoryHandler(db));
   const production = env.NODE_ENV === 'production';
   const name = production ? '__Host-um_session' : 'um_session';
   const cookie = { httpOnly: true, secure: production, sameSite: 'lax', path: '/' };

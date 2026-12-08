@@ -1,3 +1,4 @@
+import { attachBranches } from './branches.routes.js';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
@@ -33,10 +34,10 @@ export function adminRoutes(db, security, env) {
     res.sendStatus(204);
   });
   api.get('/me', guard.requireEmployee, (req, res) => res.json(service.me(req.employee)));
-  api.get('/branches', guard.requireEmployee, async (req, res) => res.json(await service.branches(req.employee)));
-  api.get('/branches/:id', guard.requireEmployee, async (req, res) => {
-    if (!z.string().uuid().safeParse(req.params.id).success) reject(404);
-    res.json(await service.branch(req.employee, req.params.id));
+  attachBranches(api, db, guard, service);
+  pages.get('/branches', guard.load, async (req, res) => {
+    if (!await guard.employee(req)) { guard.clear(res); return res.redirect('/admin/login'); }
+    res.sendFile(file('branches'));
   });
   attachStaff(api, db, security, guard, limit);
   pages.get('/employees', guard.load, async (req, res) => {

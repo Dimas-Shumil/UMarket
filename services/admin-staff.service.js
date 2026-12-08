@@ -71,10 +71,7 @@ async function protectOwner(tx, actor, target) {
   if (target.active && target.user.status === 'ACTIVE' && await tx.employee.count({ where: workingOwner }) <= 1) reject(409);
 }
 
-export function staffService(db, security) {
-  // Every owner mutation uses the bootstrap lock and the same email lock as login/password reset.
-  // Re-read the actor and lock its session AFTER acquiring locks, never trust middleware snapshots.
-  const ownerTransaction = (session, targetId, extraEmail, fn) => transaction(db, async tx => {
+export const ownerTransaction = (db, session, targetId, extraEmail, fn) => transaction(db, async tx => {
     if (!session?.userId || session.scope !== 'ADMIN') reject(401);
     await lockOwner(tx);
     const actorKey = await tx.user.findUnique({ where: { id: session.userId }, select: { emailKey: true } });
@@ -89,9 +86,13 @@ export function staffService(db, security) {
     if (targetId && !target) reject(404);
     return fn(tx, actor, target);
   });
+
+export function staffService(db, security) {
+  // Every owner mutation uses the bootstrap lock and the same email lock as login/password reset.
+  // Re-read the actor and lock its session AFTER acquiring locks, never trust middleware snapshots.
   const read = (tx, id) => tx.employee.findUniqueOrThrow({ where: { id }, select }).then(publicEmployee);
   return {
-    list: (session, filters) => ownerTransaction(session, null, null, async tx => {
+    list: (session, filters) => ownerTransaction(db, session, null, null, async tx => {
       const { q, role, branchId, status, page, limit } = filters;
       const and = [];
       if (q) and.push({ OR: [{ user: { email: { contains: q, mode: 'insensitive' } } }, { AND: q.split(/\s+/).slice(0, 20).map(term => ({ OR: ['firstName','lastName'].map(field => ({ [field]: { contains: term, mode: 'insensitive' } })) })) }] });
@@ -106,11 +107,11 @@ export function staffService(db, security) {
       ]);
       return { employees: rows.map(publicEmployee), total, page, limit, metrics: { all, active: enabled, pending, disabled: all - enabled - pending } };
     }),
-    detail: (session, id) => ownerTransaction(session, id, null, (_tx, _actor, e) => publicEmployee(e)),
+    detail: (session, id) => ownerTransaction(db, session, id, null, (_tx, _actor, e) => publicEmployee(e)),
     async create(session, input, requestId) {
       // Random unusable initial password; no plaintext credential is issued or stored.
       const passwordHash = await hashPassword(randomBytes(32).toString('base64url'));
-      return ownerTransaction(session, null, input.email, async (tx, actor) => {
+      return ownerTransaction(db, session, null, input.email, async (tx, actor) => {
         if (input.role === 'OWNER') await requirePassword(actor, input.currentPassword);
         if (await tx.user.findUnique({ where: { emailKey: input.email }, select: { id: true } })) reject(409);
         if (input.role === 'OWNER' && input.branchIds.length) reject(400);
@@ -124,7 +125,7 @@ export function staffService(db, security) {
         return publicEmployee(e);
       });
     },
-    update: (session, id, input, requestId) => ownerTransaction(session, id, null, async (tx, actor, e) => {
+    update: (session, id, input, requestId) => ownerTransaction(db, session, id, null, async (tx, actor, e) => {
       const roleChanged = input.role !== undefined && input.role !== e.role;
       if (roleChanged && (e.role === 'OWNER' || input.role === 'OWNER')) {
         await requirePassword(actor, input.currentPassword);
@@ -145,11 +146,11 @@ export function staffService(db, security) {
       }
       return read(tx, id);
     }),
-    branches: (session, id, ids, requestId) => ownerTransaction(session, id, null, async (tx, actor, e) => {
+    branches: (session, id, ids, requestId) => ownerTransaction(db, session, id, null, async (tx, actor, e) => {
       if (e.role === 'OWNER') reject(409);
       await replaceBranches(tx, e, ids, actor.id, requestId); return read(tx, id);
     }),
-    action: (session, id, action, password, requestId) => ownerTransaction(session, id, null, async (tx, actor, e) => {
+    action: (session, id, action, password, requestId) => ownerTransaction(db, session, id, null, async (tx, actor, e) => {
       if (e.role === 'OWNER') await requirePassword(actor, password);
       if (action === 'disable') {
         if (!e.active) reject(409);
@@ -173,7 +174,7 @@ export function staffService(db, security) {
       } else reject(400);
       return read(tx, id);
     }),
-    remove: (session, id, password, requestId) => ownerTransaction(session, id, null, async (tx, actor, e) => {
+    remove: (session, id, password, requestId) => ownerTransaction(db, session, id, null, async (tx, actor, e) => {
       if (e.role === 'OWNER') await requirePassword(actor, password);
       await protectOwner(tx, actor, e);
       // Never delete an identity that has customer data, session history or immutable actor references.

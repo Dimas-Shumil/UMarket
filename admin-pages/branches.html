@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Филиалы — Ювелирный Маркет</title>
+<link rel="stylesheet" href="/site/css/admin.min.css"><script type="module" src="/site/js/admin-branches.js"></script>
+</head><body class="admin-dashboard">
+<header class="topbar"><div class="brand"><strong>Ювелирный Маркет</strong><span>Управление магазином</span></div><div class="identity" id="identity"></div></header>
+<div class="workspace"><aside class="sidebar" aria-label="Навигация"><a href="/admin">Обзор</a><a href="/admin/branches" aria-current="page">Филиалы</a><a href="/admin/employees" id="staff" hidden>Сотрудники</a><button type="button" class="subtle" id="logout" disabled>Выйти</button></aside>
+<main class="dashboard-content"><div class="section-heading"><h1>Филиалы</h1><button type="button" id="add" hidden>Добавить филиал</button></div>
+<form id="filters" class="panel staff-filters"><label>Название или адрес<input type="search" name="q" maxlength="160"></label>
+<label id="status-filter" hidden>Состояние<select name="status"><option value="active">Активные</option><option value="inactive">Отключённые</option><option value="all">Все филиалы</option></select></label><button>Найти</button></form>
+<p id="notice" role="status">Загрузка…</p><ul class="branch-list" id="list"></ul>
+<nav class="pagination" id="pager" aria-label="Страницы" hidden><button type="button" id="prev">Назад</button><span id="position"></span><button type="button" id="next">Далее</button></nav>
+<dialog class="staff-dialog" id="editor" aria-labelledby="heading"><div class="section-heading"><h2 id="heading">Филиал</h2><button class="subtle" id="close" type="button">Закрыть</button></div>
+<form id="card" autocomplete="off"><fieldset id="fields"><legend>Данные филиала</legend>
+<div class="staff-fields">
+<label>Название<input name="name" required maxlength="160"></label><label>Внутренний код<input name="code" required maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*"></label>
+<label>Город<input name="city" required maxlength="120"></label><label>Адрес<input name="address" required maxlength="300"></label>
+<label>Часовой пояс<input required name="timezone"></label><label>Порядок отображения<input type="number" min="0" max="2147483647" required name="sortOrder"></label>
+<label>Широта<input type="number" step="0.000001" min="-90" max="90" name="latitude"></label>
+<label>Долгота<input type="number" step="0.000001" min="-180" max="180" name="longitude"></label>
+</div><label>Информация для покупателей<textarea name="description" rows="2" maxlength="2000"></textarea></label>
+<h3>Контакты</h3><label>Телефоны, по одному в строке<textarea name="phones" rows="2"></textarea></label><label>Электронная почта, по одному адресу в строке<textarea name="emails" rows="2"></textarea></label>
+<h3>График работы</h3><div id="hours"></div><button id="add-time" type="button" class="subtle">Добавить интервал</button>
+<h3>Услуги</h3><div class="branch-options"><label><input name="pickup" type="checkbox">Самовывоз</label><label><input name="fitting" type="checkbox">Бесплатная примерка</label></div>
+</fieldset><p class="notice" id="feedback" role="status"></p><button id="compare" type="button" hidden>Сверить с актуальной версией</button><pre id="current" hidden></pre>
+<button id="save">Сохранить</button></form><section id="internal" hidden><h3>Товарные экземпляры</h3><p id="stock"></p><h3>Назначенные сотрудники</h3><p id="employees"></p><p class="muted">Владельцы имеют доступ по роли.</p><a id="manage" class="admin-link">Управление сотрудниками</a>
+<p id="impact"></p><div class="section-heading"><button id="toggle" type="button"></button><button id="remove" class="danger-button" type="button">Удалить филиал</button></div></section>
+</dialog></main></div></body></html>

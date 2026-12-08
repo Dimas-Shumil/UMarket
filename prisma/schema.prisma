@@ -124,6 +124,13 @@ model Employee {
 model Branch {
   id          String           @id @default(uuid()) @db.Uuid
   code        String           @unique
+  publicSlug  String           @unique @default(dbgenerated("(gen_random_uuid())::text"))
+  sortOrder   Int              @default(0)
+  description String?
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
+  version     Int              @default(1)
+  usage       BranchUsage?
   name        String
   city        String
   address     String
@@ -138,6 +145,11 @@ model Branch {
   items       Item[]
   media       BranchMedia[]
   auditEvents AuditEvent[]
+}
+
+model BranchUsage {
+  branchId String @id @db.Uuid
+  branch   Branch @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 }
 
 model EmployeeBranch {

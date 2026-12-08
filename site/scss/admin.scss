@@ -90,3 +90,12 @@ button.danger-button:hover:not(:disabled) { background: #f9eeec; }
 @media (max-width: 980px) { .staff-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .staff-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .sidebar { flex-wrap: wrap; } .staff-filters { grid-template-columns: minmax(0, 1fr); } .staff-dialog { width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; } }
 @media (max-width: 380px) { .staff-fields { grid-template-columns: minmax(0, 1fr); } .staff-metrics { grid-template-columns: minmax(0, 1fr); } }
+
+#card textarea { font: inherit; width: 100%; padding: .65rem; border: 1px solid #b9bfb1; border-radius: 9px; resize: vertical; }
+#fields { display: grid; gap: .65rem; }
+#editor h3 { margin: .9rem 0 .25rem; }
+#hours { display: grid; gap: .5rem; }
+.time-row { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)) auto; gap: .4rem; align-items: end; }
+#impact { margin: 1rem 0; }
+#current { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .time-row { grid-template-columns: repeat(2,minmax(0,1fr)); } }
