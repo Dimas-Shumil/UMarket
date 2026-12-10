@@ -26,7 +26,7 @@ export async function listReservations(db,actor,query) {
     return {total,page,limit,rows:rows.map(r=>reservationView(r,actor,time))};
   },{isolationLevel:'RepeatableRead'});
 }
-export async function reservationDetail(db,actor,id){const r=await db.reservation.findFirst({where:{id,...itemScope(actor)},include});if(!r)reject(404);const time=(await db.$queryRaw`SELECT clock_timestamp()::timestamptz(3) AS now`)[0].now;return {...reservationView(r,actor,time),canRecoverCode:!!r.codeDigest&&r.status==='ACTIVE'&&r.expiresAt>time&&await codeIssuer(db,r)===actor.id};}
+export async function reservationDetail(db,actor,id){const r=await db.reservation.findFirst({where:{id,...itemScope(actor)},include});if(!r)reject(404);const time=(await db.$queryRaw`SELECT clock_timestamp()::timestamptz(3) AS now`)[0].now;return {...reservationView(r,actor,time),canRecoverCode:r.origin!=='ORDER'&&!!r.codeDigest&&r.status==='ACTIVE'&&r.expiresAt>time&&await codeIssuer(db,r)===actor.id};}
 export async function reservationHistory(db,actor,id,{page,limit}){
   const r=await db.reservation.findFirst({where:{id,...itemScope(actor)},select:{id:true,itemId:true,branchId:true}});if(!r)reject(404);
   const where={objectType:'Item',objectId:r.itemId,action:{startsWith:'RESERVATION_'},changes:{path:['reservation','id'],equals:id}};

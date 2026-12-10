@@ -40,7 +40,7 @@ export async function transferBranches(db,actor){
 // Global cross-branch search is deliberately limited to free stock; reserved stock is visible only to its own elevated staff.
 export async function candidateWhere(db,actor){
   if(actor.role!=='OWNER'&&!await db.branch.count({where:accessibleBranches(actor)}))reject(403);
-  return {status:'AT_BRANCH',branch:{active:true},product:{status:{not:'ARCHIVED'}},...noOpenTransfer,OR:[{reservations:{none:{status:'ACTIVE'}}},...(actor.role==='STAFF'?[]:[{branch:accessibleBranches(actor),reservations:{some:{status:'ACTIVE',expiresAt:{gt:new Date()},paymentState:{in:['NOT_STARTED','CONFIRMED_UNPAID']}}}}])]};
+  return {status:'AT_BRANCH',branch:{active:true},product:{status:{not:'ARCHIVED'}},...noOpenTransfer,OR:[{reservations:{none:{status:'ACTIVE'}}},...(actor.role==='STAFF'?[]:[{branch:accessibleBranches(actor),reservations:{some:{origin:'EMPLOYEE',status:'ACTIVE',expiresAt:{gt:new Date()},paymentState:{in:['NOT_STARTED','CONFIRMED_UNPAID']}}}}])]};
 }
 export async function transferCandidates(db,actor,{q,sourceBranchId,page,limit}){
   const where={AND:[await candidateWhere(db,actor),...(q?[searchItem(q)]:[])],...(sourceBranchId&&{branchId:sourceBranchId})};

@@ -14,6 +14,7 @@ export async function sellInTransaction(tx, actor, input, requestId, security) {
     const item=await tx.item.findUniqueOrThrow({where:{id:input.itemId},include:{branch:true,product:true,stones:true,transfers:transferSelection,reservations:{where:{status:'ACTIVE'}}}});
     if(item.transfers.length||item.status!=='AT_BRANCH'||!item.branch?.active||item.product.status==='ARCHIVED'||item.priceKopecks===null||item.priceKopecks<=0n||item.currency!=='RUB') return denied('Экземпляр недоступен для продажи.');
     const reservation=item.reservations[0];
+    if(reservation?.origin==='ORDER')return denied('Резерв управляется заказом.');
     const settings=await lockedSettings(tx,'sales');
     const time=await now(tx);
     if((reservation?.id??null)!==(input.reservationId??null)) return denied('Активный резерв не соответствует операции.');

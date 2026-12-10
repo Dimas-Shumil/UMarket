@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID,createHash} from 'node:crypto';
+import {once} from 'node:events';
+import {readFile,readdir} from 'node:fs/promises';
+import pg from 'pg';
+import {PrismaPg} from '@prisma/adapter-pg';
+import {PrismaClient} from '../generated/prisma/client.ts';
+import {createDatabaseConfig} from '../config/database.js';
+import {loadEnv} from '../config/env.js';
+import {security} from '../config/auth.js';
+import {createApp} from '../app.js';
+import {authRouter} from '../routes/auth.routes.js';
+import {issueSession} from '../services/account-session.service.js';
+import {createCatalog,publicStock} from '../services/catalog.service.js';
+import {createOrder,cancelOrder,expireOrder} from '../services/order.service.js';
+import {checkoutQuote} from '../services/checkout.service.js';
+import {reserveInTransaction,cancelInTransaction,expireDueReservations,createLockedReservation,lockItem} from '../services/reservation.service.js';
+import {createTransferInTransaction} from '../services/transfer.service.js';
+import {guestDigest,guestSecret} from '../services/order-access.service.js';
+import {sellInTransaction} from '../services/offline-sale.service.js';
+
+test('08.1: isolated PostgreSQL checkout, grouped holds, history, authorization and competing transactions',async t=>{
+ assert.equal(process.env.NODE_ENV,'test');const env={...loadEnv(),CATALOG_DEMO:false,LOG_LEVEL:'silent'};
+ const schema='orders81_'+randomUUID().replaceAll('-',''),sql=new pg.Client({connectionString:env.DATABASE_URL});let db,db2,server,created=false;
+ await sql.connect();t.after(async()=>{try{if(server)await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});await db?.$disconnect();await db2?.$disconnect();if(created){await sql.query('ROLLBACK');await sql.query('DROP SCHEMA '+schema+' CASCADE');}}finally{await sql.end();}});
+ await sql.query('CREATE SCHEMA '+schema);created=true;await sql.query('SET search_path TO '+schema);const dir=new URL('../prisma/migrations/',import.meta.url);
+ for(const n of (await readdir(dir,{withFileTypes:true})).filter(e=>e.isDirectory()).map(e=>e.name).sort())await sql.query(await readFile(new URL(n+'/migration.sql',dir),'utf8'));
+ const connect=()=>new PrismaClient({adapter:new PrismaPg(createDatabaseConfig(env,schema),{schema})});db=connect();db2=connect();
+ const crypt=security('ab'.repeat(32));
+ const [a,b]=await db.branch.findMany({where:{active:true},orderBy:{code:'asc'},take:2});
+ const doc=await db.legalDocument.create({data:{code:'personal-data-consent',title:'Тестовое согласие'}});
+ const content='Только тестовые данные';const consent=await db.legalVersion.create({data:{documentId:doc.id,revision:1,content,contentHash:createHash('sha256').update(content).digest('hex'),status:'PUBLISHED',publishedAt:new Date()}});
+ const model=await db.product.create({data:{name:'Кольцо исходное',slug:'order-test',status:'PUBLISHED',category:{connect:{slug:'rings'}}}});
+ const asset=await db.asset.create({data:{objectKey:'site/images/order-test.webp',mimeType:'image/webp',sizeBytes:12n,checksum:'test-checksum',access:'PUBLIC'}});
+ await db.productMedia.create({data:{productId:model.id,assetId:asset.id,kind:'photo'}});
+ const item=(branch=a)=>db.item.create({data:{sku:randomUUID().toUpperCase(),productId:model.id,branchId:branch.id,status:'AT_BRANCH',condition:'NEW',priceKopecks:10000n}});
+ const account=await db.user.create({data:{email:'order@example.test',emailKey:'order@example.test',passwordHash:'test',status:'ACTIVE',profile:{create:{}}},include:{profile:true}});
+ const staff=await db.user.create({data:{email:'owner@example.test',emailKey:'owner@example.test',passwordHash:'test',status:'ACTIVE',employee:{create:{role:'OWNER'}}},include:{employee:true}});
+ const actor=staff.employee;
+ async function buyer(items,userId=null){const issued=await issueSession(db,crypt,userId);const owner=userId?{customerId:(await db.customerProfile.findUniqueOrThrow({where:{userId}})).id}:{guestSessionId:issued.session.id};const list=await db.shoppingList.create({data:owner});const lines=[];for(const it of items)lines.push(await db.cartLine.create({data:{listId:list.id,itemId:it.id}}));return {...issued,list,lines,headers:{cookie:'um_session='+issued.token,'x-csrf-token':crypt.digest('csrf',issued.session.tokenDigest)}};}
+ const quoteInput=(who,method='PICKUP')=>({lineIds:who.lines.map(l=>l.id),fulfillmentMethod:method,...(method==='PICKUP'&&{pickupBranch:a.publicSlug})});
+ async function payload(who,method='PICKUP'){const input=quoteInput(who,method),q=await checkoutQuote(db,who.session,input,crypt);return {...input,quote:q.quote,operationId:randomUUID(),firstName:'Тест',phone:'+79990000001',email:'guest@example.test',paymentMethod:method==='PICKUP'?'CASH':'SBP',consent:true,consentVersionId:consent.id,...(method==='SHIPPING'&&{deliveryAddress:{region:'Тест',city:'Тест',postal:'000000',street:'Тест',house:'1'}})};}
+ const make=(who,p,client=db)=>createOrder(client,who.session,p,crypt,'test');
+ const available=i=>db.item.count({where:{id:i.id,...publicStock}});
+ const tx=(client,fn)=>client.$transaction(fn,{isolationLevel:'ReadCommitted',timeout:20000,maxWait:10000});
+ const hold=async row=>db.reservation.findMany({where:{id:{in:row.items.map(i=>i.reservationId)}}});
+ const x=await item(a),y=await item(b),guest=await buyer([x,y]),p=await payload(guest,'SHIPPING');
+ assert.equal(await db.reservation.count(),0);assert.equal(await available(x),1);
+ const [first,repeat]=await Promise.all([make(guest,p),make(guest,p,db2)]);const row=first.row;assert.equal(repeat.row.id,row.id);assert.equal(row.items.length,2);assert.equal(row.itemsTotalKopecks,20000n);assert.equal(row.deliveryKopecks,null);assert.equal(row.totalKopecks,null);assert.equal(await db.cartLine.count({where:{listId:guest.list.id}}),0);
+ const holds=await hold(row);assert.ok(holds.every(h=>h.origin==='ORDER'&&h.phase==='PENDING_CONFIRMATION'&&h.status==='ACTIVE'&&h.createdById===null&&+h.expiresAt===+row.confirmationDueAt));assert.equal(await available(x),0);assert.equal(await available(y),0);
+ await assert.rejects(make(guest,{...p,firstName:'Подмена'}),e=>e.status===409);
+ await assert.rejects(db.orderItem.update({where:{id:row.items[0].id},data:{unitPriceKopecks:1n}}));
+ await assert.rejects(db.reservation.update({where:{id:holds[0].id},data:{status:'CANCELLED',releasedAt:new Date()}}));
+ await assert.rejects(db.branch.update({where:{id:b.id},data:{active:false}}));
+ await assert.rejects(db.product.update({where:{id:model.id},data:{status:'ARCHIVED'}}));
+ await assert.rejects(db.asset.update({where:{id:asset.id},data:{state:'DELETING',access:'PRIVATE'}}));
+ const cancelled=await tx(db,x=>cancelInTransaction(x,actor,{reservationId:holds[0].id,operationId:randomUUID()},'test'));assert.equal(cancelled.status,409);
+ const transfer=await tx(db,z=>createTransferInTransaction(z,actor,{itemId:x.id,version:2,destinationBranchId:b.id,purpose:'PURCHASE',reason:'Тест',expectedArrivalAt:new Date(Date.now()+3600000).toISOString(),operationId:randomUUID()}));assert.equal(transfer.status,409);
+ const sale=await tx(db,z=>sellInTransaction(z,actor,{itemId:x.id,operationId:randomUUID(),reservationId:holds.find(h=>h.itemId===x.id).id,version:2},'test',crypt));assert.equal(sale.status,409);
+ await db.product.update({where:{id:model.id},data:{name:'Новое название',version:{increment:1}}});await db.item.update({where:{id:x.id},data:{priceKopecks:20000n,version:{increment:1}}});
+ assert.equal((await db.orderItem.findFirst({where:{itemId:x.id}})).snapshot.name,'Кольцо исходное');assert.equal((await db.orderItem.findFirst({where:{itemId:x.id}})).unitPriceKopecks,10000n);
+ server=createApp({env,probe:async()=>1,rateLimitOptions:{limit:500},apiRouter:authRouter(db,crypt,env),catalog:createCatalog(db)}).listen(0,'127.0.0.1');await once(server,'listening');const host='http://127.0.0.1:'+server.address().port;
+ const stranger=await issueSession(db,crypt),call=(path,who=guest,method='GET',body)=>fetch(host+path,{method,headers:{...who.headers,origin:env.APP_URL,...(body&&{'content-type':'application/json'})},...(body&&{body:JSON.stringify(body)})});
+ assert.equal((await call('/api/orders/'+row.id,{headers:{cookie:'um_session='+stranger.token}})).status,404);
+ const got=await call('/api/orders/operations/'+p.operationId);assert.equal(got.status,200);assert.match(got.headers.get('set-cookie'),/HttpOnly/i);assert.equal((await got.json()).id,row.id);
+ const cookie=got.headers.get('set-cookie').split(';')[0];const guestAccess=await fetch(host+'/api/orders/'+row.id,{headers:{cookie}});assert.equal(guestAccess.status,200);
+ assert.equal((await call('/api/orders/'+row.id+'/cancel',{headers:{cookie:guest.headers.cookie}},'POST',{operationId:randomUUID()})).status,403);
+ const op=randomUUID();const done=await cancelOrder(db,row.id,guest.session,null,op,crypt,'test');assert.equal(done.status,'CANCELLED');assert.ok((await hold(row)).every(h=>h.status==='CANCELLED'));assert.equal(await available(x),1);assert.equal(await available(y),1);
+ assert.equal((await cancelOrder(db2,row.id,guest.session,null,op,crypt,'test')).status,'CANCELLED');assert.equal((await make(guest,p)).row.status,'CANCELLED');
+ const u=await item(),v=await item(),g1=await buyer([u,v]),g2=await buyer([u]);const q1=await payload(g1),q2=await payload(g2);
+ const competing=await Promise.allSettled([make(g1,q1),make(g2,q2,db2)]);assert.equal(competing.filter(x=>x.status==='fulfilled').length,1);const winner=competing.find(x=>x.status==='fulfilled').value.row;assert.equal(await db.reservation.count({where:{itemId:u.id,status:'ACTIVE'}}),1);assert.equal(await db.reservation.count({where:{itemId:v.id,status:'ACTIVE'}}),winner.items.length===2?1:0);
+ const c=await item(),d=await item(),accountBuyer=await buyer([c,d],account.id),q=await payload(accountBuyer);
+ // The second item changes after the quote: no order, hold or cart deletion may survive.
+ await db.item.update({where:{id:d.id},data:{priceKopecks:15000n,version:{increment:1}}});
+ await assert.rejects(make(accountBuyer,q),e=>e.status===409);assert.equal(await db.reservation.count({where:{itemId:{in:[c.id,d.id]},status:'ACTIVE'}}),0);assert.equal(await db.cartLine.count({where:{listId:accountBuyer.list.id}}),2);
+ const qFresh=await payload(accountBuyer);const accountOrder=(await make(accountBuyer,qFresh)).row;assert.equal(accountOrder.customerId,account.profile.id);assert.equal(accountOrder.totalKopecks,25000n);assert.equal(accountOrder.deliveryKopecks,0n);
+ const accountHold=(await hold(accountOrder))[0];await db.reservation.update({where:{id:accountHold.id},data:{paymentState:'UNKNOWN'}});await assert.rejects(cancelOrder(db,accountOrder.id,accountBuyer.session,null,randomUUID(),crypt,'test'),e=>e.status===409);assert.equal(await db.reservation.count({where:{id:{in:(await hold(accountOrder)).map(h=>h.id)},status:'ACTIVE'}}),2);
+ // Concurrent independent staff reservation against checkout.
+ const raceItem=await item(),raceBuyer=await buyer([raceItem]),racePayload=await payload(raceBuyer);
+ const race=await Promise.allSettled([make(raceBuyer,racePayload),tx(db2,z=>reserveInTransaction(z,actor,{itemId:raceItem.id,purpose:'FITTING',operationId:randomUUID(),customerName:'Тест',customerPhone:'+79990000002'},'test',crypt))]);
+ assert.equal(await db.reservation.count({where:{itemId:raceItem.id,status:'ACTIVE'}}),1);assert.ok(race[0].status==='fulfilled'?race[1].status==='fulfilled'&&race[1].value.status===409:race[1].status==='fulfilled'&&race[1].value.status===201);
+ // Independent connections: checkout must not win together with an offline sale or transfer.
+ const saleItem=await item(),saleBuyer=await buyer([saleItem]),salePayload=await payload(saleBuyer),saleSettings=await db.salesSettings.findUniqueOrThrow({where:{id:1}});
+ const saleRace=await Promise.allSettled([make(saleBuyer,salePayload),tx(db2,z=>sellInTransaction(z,actor,{itemId:saleItem.id,operationId:randomUUID(),version:saleItem.version,settingsVersion:saleSettings.version,expectedCatalogKopecks:'10000',expectedBaseKopecks:'10000',expectedTotalKopecks:'10000',discountMode:'percent',discountValue:'0',discountReason:'',paymentMethod:'CASH'},'test',crypt))]);
+ assert.equal(saleRace[1].status,'fulfilled');assert.equal(saleRace[1].value.status,saleRace[0].status==='fulfilled'?409:201);
+ assert.equal((await db.offlineSale.count({where:{itemId:saleItem.id}}))+(await db.reservation.count({where:{itemId:saleItem.id,status:'ACTIVE'}})),1);
+ const moveItem=await item(),moveBuyer=await buyer([moveItem]),movePayload=await payload(moveBuyer);
+ const moveRace=await Promise.allSettled([make(moveBuyer,movePayload),tx(db2,z=>createTransferInTransaction(z,actor,{itemId:moveItem.id,version:moveItem.version,destinationBranchId:b.id,purpose:'STOCK',reason:'Тест',expectedArrivalAt:new Date(Date.now()+3600000).toISOString(),operationId:randomUUID()},'test'))]);
+ assert.equal(moveRace[1].status,'fulfilled');assert.equal(moveRace[1].value.status,moveRace[0].status==='fulfilled'?409:201);
+ assert.equal((await db.transfer.count({where:{itemId:moveItem.id}}))+(await db.reservation.count({where:{itemId:moveItem.id,status:'ACTIVE'}})),1);
+ // Before deadline, expiry must not release stock.
+ assert.equal(await expireOrder(db,accountOrder.id),null);await expireDueReservations(db);assert.equal((await db.order.findUniqueOrThrow({where:{id:accountOrder.id}})).status,'PENDING_CONFIRMATION');
+ // Actual API creation + strict validation. Never accept client prices or foreign cart lines.
+ const apiItem=await item(),apiBuyer=await buyer([apiItem]),apiQuote=quoteInput(apiBuyer);
+ assert.equal((await call('/api/checkout/quote',apiBuyer,'POST',{...apiQuote,lineIds:guest.lines.map(l=>l.id)})).status,409);
+ const quoted=await call('/api/checkout/quote',apiBuyer,'POST',apiQuote);assert.equal(quoted.status,200);const apiCalc=await quoted.json();
+ const apiPayload={...apiQuote,operationId:randomUUID(),quote:apiCalc.quote,firstName:'Тест',phone:'+79990000001',email:'api@example.test',paymentMethod:'CASH',consent:true,consentVersionId:consent.id};
+ assert.equal((await call('/api/orders',apiBuyer,'POST',{...apiPayload,itemsTotalKopecks:'1'})).status,400);
+ const apiCreated=await call('/api/orders',apiBuyer,'POST',apiPayload);assert.equal(apiCreated.status,201);const apiOrder=await apiCreated.json();assert.equal(apiOrder.itemsTotalKopecks,'10000');assert.equal((await call('/api/orders',apiBuyer,'POST',apiPayload)).status,200);
+ // Force an error on the second line: the first hold, order, audit and cart deletion must roll back.
+ const f=await item(),g=await item(),rollbackBuyer=await buyer([f,g]),rollbackPayload=await payload(rollbackBuyer),last=[f.id,g.id].sort()[1];
+ await sql.query(`CREATE FUNCTION fail_order_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW."itemId"='${last}'::uuid THEN RAISE EXCEPTION 'test rollback'; END IF; RETURN NEW; END $$; CREATE TRIGGER fail_order_test BEFORE INSERT ON "OrderItem" FOR EACH ROW EXECUTE FUNCTION fail_order_test();`);
+ try{await assert.rejects(make(rollbackBuyer,rollbackPayload));assert.equal(await db.order.count({where:{guestSessionId:rollbackBuyer.session.id}}),0);assert.equal(await db.reservation.count({where:{itemId:{in:[f.id,g.id]}}}),0);assert.equal(await db.cartLine.count({where:{listId:rollbackBuyer.list.id}}),2);}finally{await sql.query('DROP TRIGGER fail_order_test ON "OrderItem"; DROP FUNCTION fail_order_test();');}
+ // Backdated fixture: use the same schema invariants and common hold primitive; no sleeps or changes to immutable dates.
+ async function dueFixture(unsafe=false){
+   const stock=[await item(),await item()],issued=await issueSession(db,crypt),id=randomUUID(),createdAt=new Date(Date.now()-120000),due=new Date(+createdAt+60000);
+   await tx(db,async z=>{for(const it of [...stock].sort((a,b)=>a.id.localeCompare(b.id)))await lockItem(z,it.id);
+     const event=await z.consentEvent.create({data:{guestSessionId:issued.session.id,versionId:consent.id,purpose:'personal-data-consent',action:'ACCEPT'}});
+     await z.order.create({data:{id,guestSessionId:issued.session.id,guestAccessDigest:guestDigest(crypt,id,guestSecret(crypt,id)),guestAccessExpiresAt:new Date(Date.now()+86400000),firstName:'Тест',phone:'+79990000000',email:'due@example.test',fulfillmentMethod:'PICKUP',paymentMethod:'CASH',pickupBranchId:a.id,itemsTotalKopecks:20000n,deliveryKopecks:0n,totalKopecks:20000n,createdAt,confirmationDueAt:due,consentId:event.id}});
+     for(const it of stock){const h=await createLockedReservation(z,{itemId:it.id,branchId:it.branchId,origin:'ORDER',phase:'PENDING_CONFIRMATION',purpose:'PICKUP',createdAt,expiresAt:due,reservedPriceKopecks:it.priceKopecks,customerName:'Тест',customerPhone:'+79990000000',policyVersion:1},crypt,'test');await z.orderItem.create({data:{orderId:id,itemId:it.id,productId:it.productId,sourceBranchId:it.branchId,reservationId:h.id,unitPriceKopecks:it.priceKopecks,snapshot:{name:model.name,photoRefs:[]}}});if(unsafe&&it.id===stock[0].id)await z.reservation.update({where:{id:h.id},data:{paymentState:'UNKNOWN'}});}
+   });return {id,stock};
+ }
+ const due=await dueFixture(),unsafe=await dueFixture(true);await expireDueReservations(db);assert.equal((await db.order.findUniqueOrThrow({where:{id:due.id}})).cancelReason,'CONFIRMATION_TIMEOUT');assert.equal(await db.reservation.count({where:{itemId:{in:due.stock.map(i=>i.id)},status:'EXPIRED'}}),2);assert.equal((await db.order.findUniqueOrThrow({where:{id:unsafe.id}})).status,'PENDING_CONFIRMATION');assert.equal(await db.reservation.count({where:{itemId:{in:unsafe.stock.map(i=>i.id)},status:'ACTIVE'}}),2);
+});

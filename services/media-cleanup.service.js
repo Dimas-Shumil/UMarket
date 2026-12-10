@@ -2,7 +2,7 @@ import { readdir, lstat, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { limits, uuidPattern, assetKey } from '../config/media.js';
 import { mediaStorage } from '../lib/media-storage.js';
-const empty={productMediaLinks:{none:{}},itemMediaLinks:{none:{}},branchMediaLinks:{none:{}},itemDocumentLinks:{none:{}}};
+const empty={orderMedia:{none:{}},productMediaLinks:{none:{}},itemMediaLinks:{none:{}},branchMediaLinks:{none:{}},itemDocumentLinks:{none:{}}};
 const candidates=now=>({storageKind:'UPLOAD',...empty,OR:[{state:'DELETING'},{state:{in:['STAGED','UPLOADING']},expiresAt:{lte:now}},{state:'READY',createdAt:{lte:new Date(+now-limits.ttl)}}]});
 // Same advisory lock as ownerTransaction: no gallery attach can race a cleanup claim.
 async function locked(db,fn){return db.$transaction(async tx=>{await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended('umarket:first-owner', 601))`;return fn(tx);},{timeout:20000});}

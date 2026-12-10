@@ -9,7 +9,8 @@ export async function buyerRequest(path, { method = 'GET', csrf, body } = {}) {
   if (!response.ok) {
     const messages = { 400: 'Проверьте введённые данные.', 401: 'Войдите в личный кабинет.',
       403: 'Сессия изменилась. Обновите страницу.', 409: 'Данные изменились. Проверьте подборку и повторите действие.' };
-    throw Object.assign(new Error(messages[response.status] || 'Не удалось сохранить или загрузить данные. Попробуйте ещё раз.'), { status: response.status });
+    let error;try{error=(await response.json()).error;}catch{}
+    throw Object.assign(new Error(error?.code==='ORDER_CONFLICT'?error.message:messages[response.status] || 'Не удалось сохранить или загрузить данные. Попробуйте ещё раз.'), { status: response.status, code:error?.code, details:error?.details });
   }
   if (response.status !== 204) return response.json();
 }

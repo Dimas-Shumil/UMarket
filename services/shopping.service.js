@@ -7,11 +7,11 @@ function deny(status) { throw Object.assign(new Error('Shopping request rejected
 export async function lockedSession(tx, id) {
   await tx.$queryRaw`SELECT id FROM "Session" WHERE id = ${id}::uuid FOR UPDATE`;
   const session = await tx.session.findFirst({ where: { id, scope: 'BUYER', ...active() } });
-  if (!session) deny(403);
+  if (!session || (session.userId && !await tx.user.findFirst({where:{id:session.userId,status:'ACTIVE'},select:{id:true}}))) deny(403);
   return session;
 }
 
-async function owner(tx, session, lock) {
+export async function owner(tx, session, lock) {
   if (!session.userId) return { guestSessionId: session.id };
   if (lock) await tx.$queryRaw`SELECT id FROM "CustomerProfile" WHERE "userId" = ${session.userId}::uuid FOR UPDATE`;
   const profile = await tx.customerProfile.findUnique({ where: { userId: session.userId }, select: { id: true } });

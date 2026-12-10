@@ -1,3 +1,4 @@
+import { buyerContext, buyerRequest, signalBuyer } from './buyer-api.js';
 import { demoCatalog } from './catalog-mode.js';
 import {branches as storeDirectory} from './branch-data.js';
 import { shopping, canAdd } from './shopping-state.js';
@@ -14,6 +15,10 @@ const ids=()=>shopping.get().cart;
 const key=()=>JSON.stringify([...ids()].sort());
 const method=()=>form.querySelector('input[name="method"]:checked')?.value;
 const fields=['firstName','lastName','phone','email','branch','region','city','postal','street','house','apartment','comment','deliveryComment','consent'];
+let serverQuote,serverAttempt,serverContext,serverConsent,serverRecovery,serverInit=false,serverReady=false;
+const OP_KEY='umarket.checkout.operation.v1', ORDER_KEY='umarket.checkout.result.v1';
+const storageRead=k=>{try{return sessionStorage.getItem(k);}catch{return null;}};
+const storageWrite=(k,v)=>{try{if(v)sessionStorage.setItem(k,v);else sessionStorage.removeItem(k);}catch{}};
 let catalog, summary, accepted, changes=[], busy=false, loading=false, failed=false, complete=false, revision=0, cartKey=key(), attempted=false;
 if (demoCatalog) { try {accepted=readQuote(sessionStorage,ids());} catch {accepted=null;} }
 const submit=actionButton('Завершить демо-оформление',true);submit.type='submit';submit.disabled=true;$('[data-submit-host]').append(submit);
@@ -22,12 +27,13 @@ $('[data-complete-actions]').append(actionButton('Продолжить поку�
 function text(sel,value){$(sel).textContent=value;}
 function showStatus(message=''){status.textContent=message;status.hidden=!message;}
 function updateButtons(){
-  const disabled=busy||loading||failed||complete||!summary?.allowed||changes.length>0;
-  for(const button of [submit,mobileSubmit]){button.disabled=disabled;button.setLabel(busy?'Проверяем изделия…':'Завершить демо-оформление');}
+  const disabled=busy||loading||failed||complete||(!serverAttempt&&(!summary?.allowed||changes.length>0));
+  for(const button of [submit,mobileSubmit]){button.disabled=disabled;button.setLabel(busy?'Проверяем изделия…':demoCatalog?'Завершить демо-оформление':serverAttempt?'Повторить безопасно':serverQuote?'Подтвердить и оформить':'Проверить заказ');}
   $('[data-accept-price]').disabled=busy||loading||failed;
   form.setAttribute('aria-busy',String(busy||loading));
 }
 function showEmpty(message, retry=false){
+  if(!demoCatalog)bar.hidden=true;
   form.hidden=true;empty.hidden=false;empty.replaceChildren(make('h2','',message));
   if(retry){const button=actionButton('Повторить',true);button.addEventListener('click',load);empty.append(button);}
   empty.append(actionButton('Вернуться в корзину',!retry,'/cart'),actionButton('Перейти в каталог',false,'/catalog'));
@@ -56,7 +62,7 @@ function renderMethod(){
   text('[data-delivery-label]',pickup?'Самовывоз / перемещение':'Доставка');
   const branch=catalog?.branches.find(b=>b.id===field('branch').value);
   const store=storeDirectory.find(b=>b.id===branch?.id);
-  text('[data-branch-address]',store?`${store.city}, ${store.name} · ${store.hours}. Наличие демонстрационное.`:'');
+  text('[data-branch-address]',!demoCatalog?(branch?`${branch.city}, ${branch.address}`:''):store?`${store.city}, ${store.name} · ${store.hours}. Наличие демонстрационное.`:'');
   text('[data-delivery-cost]',pickup?'Бесплатно':'Не рассчитано');
   const payment=field('paymentMethod');
   for(const option of payment.options)if(option.dataset.pickupOnly)option.disabled=!pickup;
@@ -78,32 +84,101 @@ function renderSummary(){
   text('[data-blocked]',summary.allowed?'':'Есть недоступные изделия. Вернитесь в корзину, чтобы изменить состав.');
   renderBranchOptions();renderMethod();updateButtons();
 }
-function renderServerCart() {
-  if (!shopping.ready) {
-    showStatus('Загрузка изделий…');
-    return;
-  }
-  showStatus();
-  showEmpty('Состав корзины');
-  const cart = ids();
-  const data = shopping.catalog('cart');
-  const products = new Map((data?.products || []).map(item => [item.sku, item]));
-  const list = make('div', 'checkout-items');
-  for (const id of cart) {
-    const row = shopping.row('cart', id);
-    list.append(itemRow({ id, product: products.get(row?.key) ?? null }));
-  }
-  if (!cart.length) list.append(make('p', 'checkout-note', 'Ваша корзина пока пуста.'));
-  empty.insertBefore(list, empty.children[1]);
-  const blocked = cart.some(id => !canAdd(products.get(shopping.row('cart', id)?.key)));
-  empty.insertBefore(make('p', 'checkout-note', blocked
-    ? 'В корзине есть недоступные экземпляры. Оформление заказа пока недоступно.'
-    : 'Оформление заказа пока недоступно.'), list.nextSibling);
+function renderServerCart(){
+  if(complete||serverRecovery||serverAttempt||busy)return;
+  if(!shopping.ready||!serverReady){showStatus('Загрузка изделий…');return;}
+  const data=shopping.catalog('cart'), products=new Map((data?.products||[]).map(p=>[p.sku,p]));
+  const items=ids().map(id=>({id,product:products.get(shopping.row('cart',id)?.key)??null}));
+  if(!items.length){showEmpty('Ваша корзина пока пуста');showStatus();return;}
+  const total=items.reduce((sum,i)=>sum+(canAdd(i.product)?BigInt(i.product.price):0n),0n);
+  summary={items,total:total.toString(),allowed:items.length<=20&&items.every(i=>canAdd(i.product))};
+  const signature=JSON.stringify(items.map(i=>[shopping.row('cart',i.id)?.id,i.product?.price??null]));
+  if(serverQuote&&serverQuote.cartSignature!==signature){serverQuote=null;$('[data-price-warning]').hidden=true;showStatus('Корзина изменилась. Проверьте заказ заново.');}
+  empty.hidden=true;form.hidden=false;bar.hidden=false;$('[data-payment-preview]').hidden=true;
+  for(const sel of ['[data-checkout-items]','[data-mobile-items]'])$(sel).replaceChildren(...items.map(itemRow));
+  for(const sel of ['[data-count]','[data-mobile-count]'])text(sel,items.length+' шт.');
+  text('[data-subtotal]',money(total));
+  $('[data-blocked]').hidden=summary.allowed;text('[data-blocked]',summary.allowed?'':'Есть недоступные изделия или более 20 позиций. Измените корзину.');
+  renderBranchOptions();renderMethod();updateServerTotals();updateButtons();
+}
+function updateServerTotals(){
+  if(demoCatalog||!summary)return;
+  const total=serverQuote?.itemsTotalKopecks??summary.total;
+  text('[data-subtotal]',money(total));
+  const shown=method()==='pickup'?money(total):'Уточняется';
+  for(const sel of ['[data-total]','[data-mobile-total]','[data-sticky-total]'])text(sel,shown);
+}
+function serverSignature(){return JSON.stringify(ids().map(id=>[shopping.row('cart',id)?.id,shopping.row('cart',id)?.product?.price??null]));}
+function serverFulfillment(){return {lineIds:ids().map(id=>shopping.row('cart',id)?.id).sort(),fulfillmentMethod:method()==='pickup'?'PICKUP':'SHIPPING',...(method()==='pickup'&&{pickupBranch:field('branch').value})};}
+function showOrder(row){
+  complete=true;serverAttempt=null;serverQuote=null;serverRecovery=false;storageWrite(OP_KEY,null);storageWrite(ORDER_KEY,row.id);try{history.replaceState(null,'','/checkout?order='+row.id);}catch{}
+  form.reset();form.hidden=true;empty.hidden=true;bar.hidden=true;showStatus();
+  const section=$('[data-checkout-complete]');section.hidden=false;
+  section.querySelector('h2').textContent=row.status==='CANCELLED'?'Заказ отменён':'Ваш заказ принят';
+  section.querySelector('p').textContent=`Заказ № ${row.number}. ${row.status==='CANCELLED'?'Резервы закрыты.':'Ожидает подтверждения сотрудником. Оплата не произведена.'} Стоимость изделий: ${money(row.itemsTotalKopecks)}.`;
+  const detail=make('div','checkout-items');if(row.status!=='CANCELLED')detail.append(make('p','checkout-note','Срок предварительного удержания: '+new Date(row.confirmationDueAt).toLocaleString('ru-RU')));if(row.fulfillmentMethod==='SHIPPING')detail.append(make('p','checkout-note','Стоимость доставки будет согласована отдельно.'));for(const line of row.items){const p=make('p','checkout-note',`${line.snapshot.name} · ${line.snapshot.sku} · ${money(line.priceKopecks)}`);const photo=line.photos?.[0]?.url;if(photo&&/^\/api\/orders\/[a-f0-9-]+\/media\/[a-f0-9-]+\/thumb\.webp$/.test(photo)){const img=make('img');img.src=photo;img.alt=line.snapshot.name;img.width=64;p.prepend(img);}detail.append(p);}
+  const actions=$('[data-complete-actions]');section.querySelector('[data-order-detail]')?.remove();detail.dataset.orderDetail='true';section.insertBefore(detail,actions);
+  actions.replaceChildren(actionButton('Продолжить покупки',true,'/catalog'),actionButton('Вернуться в корзину',false,'/cart'));const next=actionButton('Оформить другой заказ',false);next.addEventListener('click',()=>{storageWrite(ORDER_KEY,null);location.assign('/checkout');});actions.append(next);
+  const refresh=actionButton('Обновить статус',false);refresh.addEventListener('click',async()=>{try{showOrder(await buyerRequest('orders/'+row.id));}catch(e){showStatus(e.message);}});actions.append(refresh);
+  if(row.status!=='CANCELLED'){const cancel=actionButton('Отменить заказ',false);let operationId=crypto.randomUUID();cancel.addEventListener('click',async()=>{if(!confirm('Отменить весь заказ?'))return;cancel.disabled=true;try{const ctx=await buyerContext();showOrder(await buyerRequest('orders/'+row.id+'/cancel',{method:'POST',csrf:ctx.csrf,body:{operationId}}));signalBuyer('shopping');await shopping.refresh();}catch(e){showStatus(e.message);cancel.disabled=false;}});actions.append(cancel);}
+  section.focus();section.scrollIntoView({block:'start'});
+}
+function showRecovery(operation){
+  serverRecovery=true;showEmpty('Проверяем результат предыдущего оформления');bar.hidden=true;showStatus('Ответ мог быть потерян. Не создавайте новый заказ, пока не проверите результат.');
+  const retry=actionButton('Проверить результат',true);retry.addEventListener('click',async()=>{retry.disabled=true;try{showOrder(await buyerRequest('orders/operations/'+operation));signalBuyer('shopping');await shopping.refresh();}catch(e){showStatus(e.status===404?'Заказ пока не найден в этой сессии. Проверьте ещё раз.':e.message);retry.disabled=false;}});empty.prepend(retry);
+  const reset=actionButton('Начать заново',false);reset.addEventListener('click',()=>{if(confirm('Начать заново только если предыдущий запрос точно не создал заказ?')){storageWrite(OP_KEY,null);serverRecovery=false;location.reload();}});empty.append(reset);
+}
+async function initServer(){
+  if(serverInit)return;serverInit=true;
+  try{
+    serverContext=await buyerContext();
+    root.querySelector('.checkout-intro').textContent='Оформление заказа с предварительным удержанием изделий. Оплата доступна только после подтверждения наличия.';
+    const pending=storageRead(OP_KEY);if(pending){try{showOrder(await buyerRequest('orders/operations/'+pending));signalBuyer('shopping');await shopping.refresh();return;}catch(e){showRecovery(pending);return;}}
+    const requested=new URLSearchParams(location.search).get('order');const last=/^[a-f0-9-]{36}$/i.test(requested||'')?requested:storageRead(ORDER_KEY);if(last){try{showOrder(await buyerRequest('orders/'+last));return;}catch(e){if(e.status===404){storageWrite(ORDER_KEY,null);if(requested){showEmpty('Заказ не найден или доступ истёк');return;}}else throw e;}}
+    const [directory,consent]=await Promise.all([buyerRequest('branches?service=pickup'),buyerRequest('auth/consent')]);
+    serverConsent=consent;catalog={branches:directory.branches};serverReady=true;
+    root.querySelector('.checkout-intro').textContent='Оформление заказа с предварительным удержанием изделий. Оплата доступна только после подтверждения наличия.';
+    field('lastName').required=false;field('lastName').closest('label').querySelector('.checkout-required')?.remove();
+    const docs=field('consent').closest('label').parentElement.querySelector('.checkout-note:last-of-type');if(docs){docs.firstChild.textContent='Проекты документов: ';if(docs.lastChild.nodeType===3)docs.lastChild.textContent='. Окончательные условия подлежат согласованию до публичного запуска.';}
+    const paymentLabel=field('paymentMethod').parentElement;paymentLabel.firstChild.textContent='Предполагаемый способ оплаты';
+    const consentLabel=field('consent').nextElementSibling;consentLabel.firstChild.textContent='Принимаю согласие на обработку персональных данных для оформления заказа.';
+    const details=make('details','checkout-note');details.append(make('summary','',`Текст согласия (редакция ${consent.revision})`),make('p','',consent.content));field('consent').closest('label').after(details);
+    $('[data-payment-preview]').hidden=true;showStatus();renderServerCart();
+  }catch(e){showStatus(e.message);showEmpty('Оформление пока недоступно',true);serverInit=false;}
+}
+async function submitServer(){
+  if(busy||complete||serverRecovery||!serverReady||(!serverAttempt&&!summary?.allowed))return;
+  attempted=true;if(!serverAttempt&&!checkForm(true))return;
+  busy=true;updateButtons();showStatus('Проверяем актуальность заказа…');
+  try{
+    if(!serverAttempt&&!serverQuote){
+      const input=serverFulfillment(),result=await buyerRequest('checkout/quote',{method:'POST',csrf:serverContext.csrf,body:input});
+      if(result.consentVersionId!==serverConsent.id){field('consent').checked=false;serverReady=false;serverInit=false;showStatus('Согласие изменилось. Обновите страницу.');return;}
+      if(JSON.stringify(input)!==JSON.stringify(serverFulfillment())){showStatus('Условия получения изменились. Проверьте заказ снова.');return;}
+      const cartSignature=serverSignature();serverQuote={...result,cartSignature,input};
+      const previous=new Map(summary.items.map(i=>[shopping.row('cart',i.id)?.id,String(i.product.price)]));
+      const changed=result.items.filter(i=>previous.get(i.lineId)!==i.priceKopecks);
+      if(changed.length){$('[data-price-warning]').hidden=false;$('[data-price-list]').replaceChildren(...changed.map(i=>make('li','',`${i.name}: ${money(previous.get(i.lineId)??'0')} → ${money(i.priceKopecks)}`)));}
+      for(const row of summary.items){const i=result.items.find(i=>i.lineId===shopping.row('cart',row.id)?.id);if(i)row.product={...row.product,price:i.priceKopecks};}
+      for(const sel of ['[data-checkout-items]','[data-mobile-items]'])$(sel).replaceChildren(...summary.items.map(itemRow));
+      updateServerTotals();showStatus('Расчёт актуален. Проверьте сумму и нажмите «Подтвердить и оформить».');return;
+    }
+    if(!serverAttempt){
+      const v=values(),methodMap={'card-online':'CARD_ONLINE',sbp:'SBP',cash:'CASH','card-pickup':'CARD_PICKUP'};
+      if(JSON.stringify(serverQuote.input)!==JSON.stringify(serverFulfillment())){serverQuote=null;showStatus('Условия изменились. Проверьте заказ снова.');return;}
+      const operationId=crypto.randomUUID();serverAttempt={...serverQuote.input,operationId,quote:serverQuote.quote,firstName:v.firstName,lastName:v.lastName,phone:v.phone,email:v.email,paymentMethod:methodMap[field('paymentMethod').value],comment:v.comment,consent:true,consentVersionId:serverConsent.id,...(v.method==='delivery'&&{deliveryAddress:Object.fromEntries(['region','city','postal','street','house','apartment','deliveryComment'].map(k=>[k,v[k]]))})};storageWrite(OP_KEY,operationId);
+    }
+    const row=await buyerRequest('orders',{method:'POST',csrf:serverContext.csrf,body:serverAttempt});showOrder(row);signalBuyer('shopping');await shopping.refresh();
+  }catch(e){
+    if(e.status===409||e.status===400){serverAttempt=null;serverQuote=null;storageWrite(OP_KEY,null);await shopping.refresh();showStatus(e.message+' Проверьте новый расчёт.');}
+    else if(serverAttempt)showStatus('Результат не подтверждён. Повторите отправку с тем же ключом или обновите страницу для проверки результата.');
+    else showStatus(e.message);
+  }finally{busy=false;if(!complete){if(!serverQuote&&!serverAttempt)renderServerCart();for(const fs of form.querySelectorAll('fieldset'))fs.disabled=!!serverAttempt;field('consent').disabled=!!serverAttempt;updateButtons();}}
 }
 async function load(){
   if(complete)return;
   if (!demoCatalog) {
-    renderServerCart();
+    await initServer();renderServerCart();
     return;
   }
   const token=++revision;loading=true;failed=false;showStatus('Загрузка изделий…');updateButtons();
@@ -123,12 +198,12 @@ function renderErrors(errors, focus=false){
   for(const id of fields){const el=field(id), hint=field(id+'-error');const error=errors[id];hint.textContent=error||'';if(error){el.setAttribute('aria-invalid','true');el.setAttribute('aria-describedby',hint.id);}else{el.removeAttribute('aria-invalid');el.removeAttribute('aria-describedby');}}
   if(focus){const first=fields.find(id=>errors[id]);if(first){field(first).focus();field(first).scrollIntoView({block:'center',behavior:'instant'});}}
 }
-function checkForm(focus=false){const errors=validateCheckout(values(),catalog?.branches||[]);renderErrors(errors,focus);return !Object.keys(errors).length;}
+function checkForm(focus=false){const errors=validateCheckout(values(),catalog?.branches||[]);if(!demoCatalog){if(!field('lastName').value.trim())delete errors.lastName;if(errors.consent)errors.consent='Подтвердите согласие на обработку данных.';}renderErrors(errors,focus);return !Object.keys(errors).length;}
 form.addEventListener('input',()=>{if(attempted)checkForm();});
-form.addEventListener('change',event=>{if(event.target.name==='method'||event.target.id==='branch')renderMethod();if(attempted)checkForm();});
-$('[data-accept-price]').addEventListener('click',()=>{accepted=quote(summary);try{saveQuote(sessionStorage,summary);}catch{}renderSummary();showStatus('Новая стоимость подтверждена.');submit.focus({preventScroll:true});});
+form.addEventListener('change',event=>{if(!demoCatalog&&serverAttempt)return;if(event.target.name==='method'||event.target.id==='branch'){if(!demoCatalog){serverQuote=null;$('[data-price-warning]').hidden=true;}renderMethod();updateServerTotals();updateButtons();}if(attempted)checkForm();});
+$('[data-accept-price]').addEventListener('click',()=>{if(!demoCatalog){$('[data-price-warning]').hidden=true;submit.focus();return;}accepted=quote(summary);try{saveQuote(sessionStorage,summary);}catch{}renderSummary();showStatus('Новая стоимость подтверждена.');submit.focus({preventScroll:true});});
 form.addEventListener('submit',async event=>{
-  event.preventDefault();if(!demoCatalog||busy||loading||failed||complete||!summary?.allowed||changes.length)return;
+  event.preventDefault();if(!demoCatalog){await submitServer();return;}if(busy||loading||failed||complete||!summary?.allowed||changes.length)return;
   attempted=true;if(!checkForm(true))return;
   const currentKey=key();const token=++revision;busy=true;updateButtons();showStatus('Проверяем актуальность изделий…');
   try{

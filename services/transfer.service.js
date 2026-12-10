@@ -34,6 +34,7 @@ export async function createTransferInTransaction(tx,actor,input,requestId){
     if(!await activeBranches(tx,item.branchId,input.destinationBranchId))return denied('Выберите другой активный филиал.');
     if(expected<=time)return denied('Планируемое прибытие должно быть в будущем.');
     if(hold&&(actor.role==='STAFF'||side==='destination'))reject(403);
+    if(hold?.origin==='ORDER')return denied('Резерв управляется заказом.');
     if(!safeHold(hold,time))return denied('Резерв просрочен или оплата блокирует перемещение.');
     if(hold&&(input.purpose!==hold.purpose&&!(hold.purpose==='PURCHASE'&&input.purpose==='CONSOLIDATION')))return denied('Назначение не соответствует резерву.');
     const settings=await lockedSettings(tx,'reservations');

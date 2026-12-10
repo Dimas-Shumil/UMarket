@@ -12,7 +12,7 @@ import { reservationDurationMs, safeReleasePaymentStates, canReleaseReservation 
 export const denied = message => ({ status: 409, message });
 export const ok = result => ({ status: 200, result });
 export const dto = r => ({ id: r.id, itemId: r.itemId, branchId: r.branchId, purpose: r.purpose,
-  status: r.status, paymentState: r.paymentState, createdAt: r.createdAt.toISOString(),
+  origin: r.origin, phase: r.phase, status: r.status, paymentState: r.paymentState, createdAt: r.createdAt.toISOString(),
   expiresAt: r.expiresAt.toISOString(), releasedAt: r.releasedAt?.toISOString() ?? null, reservedPriceKopecks: r.reservedPriceKopecks?.toString() ?? null, extensionCount: r.extensionCount ?? 0 });
 export const now = async tx => (await tx.$queryRaw`SELECT clock_timestamp()::timestamptz(3) AS now`)[0].now;
 export const lockItem = (tx, id) => tx.$queryRaw`SELECT id FROM "Item" WHERE id = ${id}::uuid FOR UPDATE`;
@@ -52,10 +52,17 @@ export async function record(tx, row, action, actorId, requestId) {
 // A deterministic secret derived from the unique reservation ID is recoverable on
 // replay without storing the plaintext in receipts or logs. Keep AUTH_MASTER_KEY stable.
 export const reservationCode = (security, id) => security.digest('reservation-code-v1', id).slice(0, 16).toUpperCase();
-const codeDigest = (security, id, code) => security.digest('reservation-proof-v1', id + ':' + code);
+export const codeDigest = (security, id, code) => security.digest('reservation-proof-v1', id + ':' + code);
 const identityDigest = (security, input) => security.digest('reservation-identity-v1', JSON.stringify([input.customerName, input.customerPhone]));
 const withCode = (outcome, security) => outcome.status < 300 && outcome.result?.id
   ? { ...outcome, result: { ...outcome.result, confirmationCode: reservationCode(security, outcome.result.id) } } : outcome;
+// Common primitive: caller has checked availability, authority and locked Item.
+export async function createLockedReservation(tx,data,security,requestId){
+  const id=randomUUID();
+  const row=await tx.reservation.create({data:{...data,id,codeDigest:codeDigest(security,id,reservationCode(security,id)),paymentState:'NOT_STARTED'}});
+  await record(tx,row,'RESERVATION_CREATED',data.createdById??null,requestId);
+  return row;
+}
 export async function reserveInTransaction(tx, actor, { itemId, purpose, operationId, customerName, customerPhone }, requestId, security) {
   if (!Object.hasOwn(reservationDurationMs, purpose) || !customerName || !customerPhone || !security) reject(400);
   const item = await scopedItem(tx, actor, itemId, true);
@@ -68,13 +75,8 @@ export async function reserveInTransaction(tx, actor, { itemId, purpose, operati
     const createdAt = await now(tx);
     const hours = settings[{PURCHASE:'purchaseHours',FITTING:'fittingHours',PICKUP:'pickupHours'}[purpose]];
     // operationId is unique, but reservation ID is independently generated.
-    const id = randomUUID();
-    const row = await tx.reservation.create({ data: { id, itemId, branchId: item.branchId, createdById: actor.id,
-      purpose, createdAt, expiresAt: new Date(+createdAt + hours * 3600000),
-      reservedPriceKopecks: available.priceKopecks, customerName, customerPhone,
-      codeDigest: codeDigest(security,id,reservationCode(security,id)), policyVersion: settings.version,
-      paymentState: 'NOT_STARTED' } });
-    await record(tx, row, 'RESERVATION_CREATED', actor.id, requestId);
+    const row = await createLockedReservation(tx,{itemId,branchId:item.branchId,createdById:actor.id,purpose,createdAt,
+      expiresAt:new Date(+createdAt+hours*3600000),reservedPriceKopecks:available.priceKopecks,customerName,customerPhone,policyVersion:settings.version},security,requestId);
     return { status: 201, result: dto(row) };
   });
   return withCode(outcome, security);
@@ -92,7 +94,8 @@ export async function verifyReservationCode(tx, row, code, security, time) {
   return false;
 }
 
-async function releaseLocked(tx, reservation, status, actorId, requestId) {
+export async function releaseLocked(tx, reservation, status, actorId, requestId, orderContext=false) {
+  if(reservation.origin==='ORDER'&&!orderContext)return denied('Резерв управляется заказом.');
   if (reservation.status !== 'ACTIVE') return status === 'CANCELLED' && reservation.status === 'COMPLETED' ? denied('Резерв завершён продажей.') : ok(dto(reservation));
   if (!canReleaseReservation(reservation.paymentState)) return denied('Освобождение заблокировано: статус оплаты небезопасен.');
   if(status==='EXPIRED' && await tx.transfer.findFirst({where:{itemId:reservation.itemId,...openTransfer},select:{id:true}})) return ok(dto(reservation));
@@ -134,7 +137,9 @@ export const cancelReservation = (db, session, input, requestId) =>
 
 // Both worker and future payment writers must acquire Item FIRST, then re-read
 // the reservation by ID; never release by itemId alone or by a stale snapshot.
-export function expireReservation(db, id) {
+export async function expireReservation(db, id) {
+  const linked=await db.orderItem.findUnique({where:{reservationId:id},select:{orderId:true}});
+  if(linked){const {expireOrder}=await import('./order.service.js');return expireOrder(db,linked.orderId);}
   return transaction(db, async tx => {
     const reference = await tx.reservation.findUnique({ where: { id }, select: { itemId: true } });
     if (!reference) return null;
@@ -146,9 +151,11 @@ export function expireReservation(db, id) {
 export async function expireDueReservations(db, limit = 100) {
   const cutoff = await now(db);
   const rows = await db.reservation.findMany({ where: { status: 'ACTIVE', expiresAt: { lte: cutoff },
-    paymentState: { in: [...safeReleasePaymentStates] }, item:{transfers:{none:openTransfer}} }, orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
+    origin:'EMPLOYEE', paymentState: { in: [...safeReleasePaymentStates] }, item:{transfers:{none:openTransfer}} }, orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
     take: limit, select: { id: true } });
   for (const { id } of rows) await expireReservation(db, id);
+  const {expireDueOrders}=await import('./order.service.js');
+  await expireDueOrders(db,limit);
 }
 export function startReservationExpiry(db, logger) {
   let running;
@@ -170,6 +177,7 @@ export const editReservation = (db, session, input, requestId, security, action)
   const fingerprint = action === 'IDENTIFY' ? {identity:identityDigest(security,input), reservedPriceKopecks:input.reservedPriceKopecks, reason:input.reason} : {hours:input.hours,reason:input.reason};
   const outcome = await operation(tx,actor,input.operationId,{action,reservationId:input.reservationId,...fingerprint},async()=>{
     const row=await tx.reservation.findUniqueOrThrow({where:{id:input.reservationId}}), time=await now(tx);
+    if (row.origin==='ORDER') return denied('Резерв управляется заказом.');
     if (row.status!=='ACTIVE' || row.expiresAt<=time || !canReleaseReservation(row.paymentState)) return denied('Резерв недоступен для изменения.');
     if(await tx.transfer.findFirst({where:{itemId:row.itemId,...openTransfer},select:{id:true}}))return denied('Срок и данные резерва заблокированы перемещением.');
     let data;
@@ -198,7 +206,7 @@ export const recoverReservationCode=(db,session,id,requestId,security)=>inventor
   const ref=await tx.reservation.findFirst({where:{id,...itemScope(actor)},select:{itemId:true}});if(!ref)reject(404);
   await scopedItem(tx,actor,ref.itemId,true);
   const row=await tx.reservation.findUniqueOrThrow({where:{id}}), time=await now(tx);
-  if(await codeIssuer(tx,row)!==actor.id)reject(403);
+  if(row.origin==='ORDER'||await codeIssuer(tx,row)!==actor.id)reject(403);
   const code=reservationCode(security,id);
   if(row.status!=='ACTIVE'||row.expiresAt<=time||!row.codeDigest||!equal(row.codeDigest,codeDigest(security,id,code)))return denied('Код недоступен.');
   await tx.auditEvent.create({data:{objectType:'Item',objectId:row.itemId,branchId:row.branchId,actorId:actor.id,requestId,action:'RESERVATION_CODE_RECOVERED',changes:{reservation:dto(row)}}});

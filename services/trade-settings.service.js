@@ -1,7 +1,7 @@
 import { inventoryTransaction } from './admin-staff.service.js';
 import { reject } from './auth.service.js';
 const config = {
-  reservations: { model: 'reservationSettings', table: 'ReservationSettings', fields: ['purchaseHours','fittingHours','pickupHours','transferArrivalHours'] },
+  reservations: { model: 'reservationSettings', table: 'ReservationSettings', fields: ['purchaseHours','fittingHours','pickupHours','transferArrivalHours','confirmationMinutes'] },
   sales: { model: 'salesSettings', table: 'SalesSettings', fields: ['staffDiscountLimitBps','managerDiscountLimitBps'] }
 };
 export const readSettings = (db, kind) => db[config[kind].model].findUniqueOrThrow({ where: { id: 1 } });
