@@ -1,3 +1,4 @@
+import { startReservationExpiry } from './services/reservation.service.js';
 import http from 'node:http';
 import { loadEnv } from './config/env.js';
 import { createLogger, safeErrorType } from './lib/logger.js';
@@ -9,7 +10,7 @@ import { adminRoutes } from './routes/admin.routes.js';
 import { authRouter } from './routes/auth.routes.js';
 import { startMailer } from './services/mail.service.js';
 
-let server, database, logger, startup, stopMail;
+let server, database, logger, startup, stopMail, stopReservations;
 let stopping = false;
 
 async function shutdown(reason, exitCode = 0) {
@@ -24,6 +25,7 @@ async function shutdown(reason, exitCode = 0) {
       server.closeIdleConnections();
     });
     await stopMail?.();
+    await stopReservations?.();
     await database?.disconnect();
     logger?.info({ reason }, 'Shutdown completed');
   } catch { exitCode = 1; logger?.error('Shutdown failed'); }
@@ -40,6 +42,7 @@ async function start() {
   if (stopping) return;
   const auth = security(process.env.AUTH_MASTER_KEY);
   const apiRouter = authRouter(database.prisma, auth, env);
+  stopReservations = startReservationExpiry(database.prisma, logger);
   stopMail = startMailer(database.prisma, auth, env, logger);
   server = http.createServer(createApp({ env, logger, probe: database.probe, apiRouter, admin: adminRoutes(database.prisma, auth, env), catalog: createCatalog(database.prisma) }));
   server.requestTimeout = 120_000; // Bounded multipart transfers (25 MiB).

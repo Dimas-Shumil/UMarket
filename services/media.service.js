@@ -1,3 +1,4 @@
+import { activeReservation } from './reservation-policy.js';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { assetKey, limits, variants } from '../config/media.js';
@@ -20,10 +21,11 @@ async function selected(tx, actor, kind, id, write = false) {
   const config = configuration(kind);
   if (!config) reject(400);
   const item = kind === 'item';
+  if (write && item) await tx.$queryRaw`SELECT id FROM "Item" WHERE id = ${id}::uuid FOR UPDATE`;
   const row = await tx[config.model].findFirst({
     where: { id, ...(item && itemScope(actor)) },
     include: { media: { orderBy: [{ position: 'asc' }, { id: 'asc' }], include: { asset: true } },
-      ...(item && { branch: { select: { active: true } }, product: { select: { status: true } } }) }
+      ...(item && { reservations: { where: activeReservation, select: { id: true }, take: 1 }, branch: { select: { active: true } }, product: { select: { status: true } } }) }
   });
   if (!row) reject(404);
   if (write && item) requireItemAction(row, actor, 'media');
@@ -71,6 +73,7 @@ export function createMediaService(db,env){
   async function save(session,kind,id,input,requestId){
     const c=configuration(kind);if(!c)reject(400);
     return transact(session,kind,async(tx,actor)=>{
+      if (kind === 'item') await tx.$queryRaw`SELECT id FROM "Item" WHERE id = ${id}::uuid FOR UPDATE`;
       const row=await selected(tx,actor,kind,id), action=kind.toUpperCase()+'_MEDIA_UPDATED';
       const previous=await tx.auditEvent.findFirst({where:{objectType:c.type,objectId:id,action,actorId:actor.id,changes:{path:['operationId'],equals:input.operationId}}});
       if(previous){if(!same(previous.changes.input,input))conflict('Идентификатор сохранения уже использован.');return previous.changes.result;}

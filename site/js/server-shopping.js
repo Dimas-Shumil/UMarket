@@ -24,7 +24,14 @@ export function serverShopping(notify) {
         }, next.expiresIn);
         notify();
       } catch (error) {
-        if (revision === current) report(error, state.refresh);
+        if (revision === current) {
+          // Never keep a purchasable cart projection after failed availability checks.
+          if (data) {
+            data = { ...data, total: '0', cart: data.cart.map(row => ({ ...row, product: null, reason: 'Не удалось проверить наличие' })) };
+            notify();
+          }
+          report(error, state.refresh);
+        }
       }
     },
     async change(kind, key, action) {
@@ -53,6 +60,7 @@ export function serverShopping(notify) {
         return true;
       } catch (error) {
         if (error.status === 403) { data = null; notify(); }
+        if (error.status === 409) await state.refresh();
         const intent = remove ? 'remove' : action === 'move' ? 'move' : 'add';
         report(error, async () => {
           await state.refresh();
@@ -87,6 +95,13 @@ export function serverShopping(notify) {
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void state.refresh(); });
   window.addEventListener('pagehide', () => { data = null; ++revision; notify(); });
+  // Keep the open cart / checkout in sync with holds created by staff on other devices.
+  let availabilityRefresh = false;
+  setInterval(async () => {
+    if (document.hidden || pending || availabilityRefresh || !['/cart', '/checkout'].includes(location.pathname)) return;
+    availabilityRefresh = true;
+    try { await state.refresh(); } finally { availabilityRefresh = false; }
+  }, 15000);
   queueMicrotask(() => { void state.refresh(); void migrate(); });
   return state;
 }

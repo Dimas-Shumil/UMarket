@@ -1,3 +1,4 @@
+import { noActiveReservation } from './reservation-policy.js';
 import { uploadedUrl } from '../config/media.js';
 import { comparePrices, selectProducts } from '../site/js/catalog-model.js';
 
@@ -33,7 +34,7 @@ const readyPublicPhoto = { kind: 'photo', asset: {
   ]
 } };
 const publicStock = {
-  status: 'AT_BRANCH', branch: { active: true },
+  status: 'AT_BRANCH', branch: { active: true }, ...noActiveReservation,
   OR: [{ condition: 'NEW' }, { condition: 'USED', media: { some: readyPublicPhoto } }]
 };
 const branchDto = ({ publicSlug, name, city, address }) => ({ id: publicSlug, name, city, address });

@@ -95,7 +95,10 @@ function renderServerCart() {
   }
   if (!cart.length) list.append(make('p', 'checkout-note', 'Ваша корзина пока пуста.'));
   empty.insertBefore(list, empty.children[1]);
-  empty.insertBefore(make('p', 'checkout-note', 'Оформление заказа пока недоступно.'), list.nextSibling);
+  const blocked = cart.some(id => !canAdd(products.get(shopping.row('cart', id)?.key)));
+  empty.insertBefore(make('p', 'checkout-note', blocked
+    ? 'В корзине есть недоступные экземпляры. Оформление заказа пока недоступно.'
+    : 'Оформление заказа пока недоступно.'), list.nextSibling);
 }
 async function load(){
   if(complete)return;
@@ -125,7 +128,7 @@ form.addEventListener('input',()=>{if(attempted)checkForm();});
 form.addEventListener('change',event=>{if(event.target.name==='method'||event.target.id==='branch')renderMethod();if(attempted)checkForm();});
 $('[data-accept-price]').addEventListener('click',()=>{accepted=quote(summary);try{saveQuote(sessionStorage,summary);}catch{}renderSummary();showStatus('Новая стоимость подтверждена.');submit.focus({preventScroll:true});});
 form.addEventListener('submit',async event=>{
-  event.preventDefault();if(busy||loading||failed||complete||!summary?.allowed||changes.length)return;
+  event.preventDefault();if(!demoCatalog||busy||loading||failed||complete||!summary?.allowed||changes.length)return;
   attempted=true;if(!checkForm(true))return;
   const currentKey=key();const token=++revision;busy=true;updateButtons();showStatus('Проверяем актуальность изделий…');
   try{

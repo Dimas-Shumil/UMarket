@@ -119,6 +119,8 @@ model Employee {
   priceChanges ItemPriceHistory[]
   receivedItems Item[]
   auditEvents  AuditEvent[]
+  reservations Reservation[]
+  reservationOperations ReservationOperation[]
 
   @@unique([userId])
 }
@@ -147,6 +149,7 @@ model Branch {
   items       Item[]
   media       BranchMedia[]
   auditEvents AuditEvent[]
+  reservations Reservation[]
 }
 
 model BranchUsage {
@@ -381,6 +384,7 @@ model Item {
   media                ItemMedia[]
   documents            ItemDocument[]
   cartLines            CartLine[]
+  reservations         Reservation[]
 
   @@index([productId, status])
   @@index([branchId, status])
@@ -581,4 +585,55 @@ model OutboxMessage {
   createdAt     DateTime     @default(now()) @db.Timestamptz(3)
 
   @@index([status, nextAttemptAt])
+}
+
+// Physical location remains Item.status; an ACTIVE reservation blocks availability.
+enum ReservationPurpose {
+  PURCHASE
+  FITTING
+  PICKUP
+}
+
+enum ReservationStatus {
+  ACTIVE
+  CANCELLED
+  EXPIRED
+}
+
+enum ReservationPaymentState {
+  UNKNOWN
+  NOT_STARTED
+  PENDING
+  SUCCEEDED
+  CONFIRMED_UNPAID
+}
+
+model Reservation {
+  id           String                  @id @default(uuid()) @db.Uuid
+  itemId       String                  @db.Uuid
+  item         Item                    @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  branchId     String                  @db.Uuid
+  branch       Branch                  @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdById  String                  @db.Uuid
+  createdBy    Employee                @relation(fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  purpose      ReservationPurpose
+  status       ReservationStatus       @default(ACTIVE)
+  paymentState ReservationPaymentState @default(UNKNOWN)
+  createdAt    DateTime                @default(now()) @db.Timestamptz(3)
+  expiresAt    DateTime                @db.Timestamptz(3)
+  releasedAt   DateTime?               @db.Timestamptz(3)
+
+  // PostgreSQL also enforces a partial unique index on itemId WHERE status = ACTIVE.
+  @@index([itemId, status])
+  @@index([status, expiresAt])
+  @@index([branchId, status])
+}
+
+model ReservationOperation {
+  id        String   @id @db.Uuid
+  actorId   String   @db.Uuid
+  actor     Employee @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  input     Json
+  outcome   Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 }

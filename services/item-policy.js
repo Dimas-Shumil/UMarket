@@ -12,6 +12,7 @@ export function itemScope(employee) {
 }
 
 export function requireItemAction(item, employee, action) {
+  if (item.reservations?.length) conflict('Экземпляр зарезервирован. Сначала завершите резерв.');
   if (action === 'delete' && employee.role !== 'OWNER') reject(403);
   if (employee.role === 'STAFF' && !(
     action === 'receive' ||

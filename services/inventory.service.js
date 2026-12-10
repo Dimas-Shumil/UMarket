@@ -1,3 +1,4 @@
+import { activeReservation } from './reservation-policy.js';
 import { inventoryTransaction } from './admin-staff.service.js';
 import { reject } from './auth.service.js';
 import { conflict, same } from './admin-catalog-policy.js';
@@ -9,7 +10,9 @@ const category = { slug: true, name: true, status: true };
 const product = { id: true, name: true, slug: true, status: true, category: { select: category } };
 const employee = { firstName: true, lastName: true, user: { select: { email: true } } };
 const media = { orderBy: { position: 'asc' }, include: { asset: true } };
+const reservationSelect = { where: activeReservation, select: { id: true }, take: 1 };
 const include = {
+  reservations: reservationSelect,
   branch: { select: branch },
   product: { select: { ...product, media } },
   receivedBy: { select: employee },
@@ -34,7 +37,7 @@ async function getItem(tx, actor, id) {
 }
 
 function available(item) {
-  return item.status === 'AT_BRANCH' && Boolean(item.branch?.active);
+  return item.status === 'AT_BRANCH' && Boolean(item.branch?.active) && !item.reservations.length;
 }
 
 function visible(item) {
@@ -46,7 +49,7 @@ function itemSummary(item) {
   const { id, sku, uin, condition, status, branch, priceKopecks, version, receivedAt } = item;
   const { media: _media, ...model } = item.product;
   return { id, sku, uin, condition, status, branch, priceKopecks: priceKopecks?.toString() ?? null, version, receivedAt,
-    product: model, available: available(item), visible: visible(item) };
+    product: model, reserved: item.reservations.length > 0, available: available(item), visible: visible(item) };
 }
 
 const characteristicNames = [
@@ -75,6 +78,7 @@ function detail(item, actor) {
     if (actor.role === 'OWNER' && item.status === 'DRAFT' && !item.receivedAt && !item.documents.length &&
         !item._count.prices && !item._count.cartLines) commands.push('delete');
   }
+  if (item.reservations.length) commands.length = 0;
   return json({ ...itemSummary(item), ...characteristics(item), stones: item.stones.map(stone => ({
     id: stone.id, kind: stone.kind, quantity: stone.quantity, carats: stone.carats,
     cut: stone.cut, color: stone.color, clarity: stone.clarity, notes: stone.characteristics?.notes ?? null
@@ -90,7 +94,7 @@ export async function listItems(db, actor, { q, branchId, productId, condition, 
   const [total, rows] = await db.$transaction([
     db.item.count({ where }),
     db.item.findMany({ where, orderBy: [{ sku: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit,
-      include: { branch: { select: branch }, product: { select: product }, media } })
+      include: { branch: { select: branch }, product: { select: product }, media, reservations: reservationSelect } })
   ], { isolationLevel: 'RepeatableRead' });
   return { total, page, limit, rows: rows.map(itemSummary) };
 }
@@ -114,7 +118,7 @@ export async function itemHistory(db, actor, id, { page, limit }) {
       select: { action: true, occurredAt: true, changes: true, actor: { select: employee } } });
     return { total, page, limit, rows: rows.map(({ action, occurredAt, changes, actor }) => ({
       action, occurredAt, employee: fullName(actor), before: changes?.before, after: changes?.after,
-      noChange: changes?.noChange, reason: changes?.reason, previousStatus: changes?.previousStatus, status: changes?.status
+      reservation: changes?.reservation, noChange: changes?.noChange, reason: changes?.reason, previousStatus: changes?.previousStatus, status: changes?.status
     })) };
   }, { isolationLevel: 'RepeatableRead' });
 }

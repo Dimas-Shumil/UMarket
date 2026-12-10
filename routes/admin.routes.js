@@ -1,3 +1,4 @@
+import { attachReservations } from './admin-reservations.routes.js';
 import { attachItems } from './admin-items.routes.js';
 import { attachMedia } from './admin-media.routes.js';
 import { attachCatalog } from './admin-catalog.routes.js';
@@ -61,6 +62,7 @@ export function adminRoutes(db, security, env) {
   attachCatalog(api, db, guard);
   const media = env.NODE_ENV === 'test' && !env.UPLOADS_DIR ? null : attachMedia(api, db, guard, env);
   attachItems(api, db, guard, media);
+  attachReservations(api, db, guard);
   const sectionPage = ({ path, page, ownerOnly }) => async (req, res) => {
     const employee = await guard.employee(req);
     if (!employee) { guard.clear(res); return res.redirect('/admin/login'); }

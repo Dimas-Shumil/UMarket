@@ -116,7 +116,7 @@ export function mountItemList(host, { productId, branches, openItem, addItem }) 
         row.append(element('strong', name),
           element('span', [conditions[item.condition], item.branch?.name || 'Без филиала', item.uin && 'УИН ' + item.uin].filter(Boolean).join(' · ')),
           element('span', [itemStatuses[item.status], item.priceKopecks ? money(item.priceKopecks) : 'Без цены',
-            item.visible ? 'На сайте' : item.available ? 'Скрыт на сайте' : null].filter(Boolean).join(' · ')));
+            item.reserved ? 'Зарезервирован' : item.visible ? 'На сайте' : item.available ? 'Скрыт на сайте' : null].filter(Boolean).join(' · ')));
         rows.append(row);
       }
       message.textContent = result.total ? '' : 'Экземпляры не найдены.';

@@ -28,7 +28,8 @@ const historyLabels = {
   ITEM_RECEIVE: 'Подтверждена приёмка', ITEM_INSPECT: 'Отправлен на проверку',
   ITEM_ARCHIVE: 'Архивирован', ITEM_RESTORE: 'Возвращён на проверку',
   ITEM_MEDIA_UPDATED: 'Обновлена галерея', MEDIA_UPLOADED: 'Загружено фото',
-  MEDIA_UPLOAD_CANCELLED: 'Отменена загрузка фото'
+  MEDIA_UPLOAD_CANCELLED: 'Отменена загрузка фото',
+  RESERVATION_CREATED: 'Создан резерв', RESERVATION_CANCELLED: 'Резерв отменён', RESERVATION_EXPIRED: 'Срок резерва истёк'
 };
 let me, branches, list, current, draftId, baseline, priceBaseline, operation, modelTimer;
 let requestRevision = 0;
@@ -174,7 +175,7 @@ function showMeta() {
   }).format(new Date(current.receivedAt));
   $('item-meta').textContent = [
     current.product.name, current.branch?.name || 'Без филиала', itemStatuses[current.status],
-    current.visible ? 'На сайте' : 'Скрыт на сайте',
+    current.reserved ? 'Зарезервирован' : current.visible ? 'На сайте' : 'Скрыт на сайте',
     current.priceKopecks ? money(current.priceKopecks) : 'Цена не назначена',
     received && ['Приёмка ' + received, current.receivedBy].filter(Boolean).join(', ')
   ].filter(Boolean).join(' · ');
@@ -362,7 +363,11 @@ async function loadHistory(reset = false) {
       const row = element('article', null, 'catalog-item');
       row.append(element('strong', historyLabels[event.action] || event.action),
         element('p', [new Date(event.occurredAt).toLocaleString('ru-RU'), event.employee, event.reason].filter(Boolean).join(' · ')));
-      if (event.noChange) row.append(element('p', 'Значения не менялись.'));
+      if (event.reservation) {
+        const r = event.reservation;
+        const purpose = { PURCHASE: 'Покупка', FITTING: 'Примерка', PICKUP: 'Самовывоз' }[r.purpose];
+        row.append(element('p', [purpose, 'До ' + new Date(r.expiresAt).toLocaleString('ru-RU'), r.id].filter(Boolean).join(' · ')));
+      } else if (event.noChange) row.append(element('p', 'Значения не менялись.'));
       else if (event.action === 'ITEM_EDIT') {
         for (const key of Object.keys(labels)) {
           if (JSON.stringify(event.before?.[key]) !== JSON.stringify(event.after?.[key])) {
