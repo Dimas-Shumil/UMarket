@@ -1,6 +1,6 @@
 import { demoCatalog } from './catalog-mode.js';
 import {branches as storeDirectory} from './branch-data.js';
-import { shopping } from './shopping-state.js';
+import { shopping, canAdd } from './shopping-state.js';
 import { make, fetchCatalog } from './shopping-ui.js';
 import { money } from './catalog-model.js';
 import { actionButton } from './button-motion.js';
@@ -39,8 +39,8 @@ function itemRow(item){
   if(typeof path==='string'&&(path.startsWith('/site/images/')||/^\/media\/[0-9a-f-]{36}\/thumb\.webp$/i.test(path))){const img=make('img');img.src=path;img.alt=p.photoLabels?.[0]||p.name;img.loading='lazy';photo.append(img);}else photo.textContent='Нет фото';
   const info=make('div','checkout-item-info');info.append(make('p','checkout-item-name',p?.name||'Изделие недоступно'));
   if(p){info.append(make('p','checkout-note','Арт. '+p.sku),make('p','checkout-note',[p.metal,p.fineness,p.size?'Размер '+p.size:null].filter(Boolean).join(' · ')));if(p.condition==='used')info.append(make('p','checkout-note','Бывшее в употреблении'));}
-  const valid=p&&Number.isSafeInteger(p.price)&&p.price>0&&p.branches?.length;
-  info.append(make('p','checkout-item-price',valid?money(p.price):'Недоступно для оформления'));
+  const valid=canAdd(p);
+  info.append(make('p','checkout-item-price',valid?money(p.price):shopping.row?.('cart', item.id)?.reason || 'Недоступно для оформления'));
   row.append(photo,info);return row;
 }
 function renderBranchOptions(){
@@ -78,12 +78,29 @@ function renderSummary(){
   text('[data-blocked]',summary.allowed?'':'Есть недоступные изделия. Вернитесь в корзину, чтобы изменить состав.');
   renderBranchOptions();renderMethod();updateButtons();
 }
+function renderServerCart() {
+  if (!shopping.ready) {
+    showStatus('Загрузка изделий…');
+    return;
+  }
+  showStatus();
+  showEmpty('Состав корзины');
+  const cart = ids();
+  const data = shopping.catalog('cart');
+  const products = new Map((data?.products || []).map(item => [item.sku, item]));
+  const list = make('div', 'checkout-items');
+  for (const id of cart) {
+    const row = shopping.row('cart', id);
+    list.append(itemRow({ id, product: products.get(row?.key) ?? null }));
+  }
+  if (!cart.length) list.append(make('p', 'checkout-note', 'Ваша корзина пока пуста.'));
+  empty.insertBefore(list, empty.children[1]);
+  empty.insertBefore(make('p', 'checkout-note', 'Оформление заказа пока недоступно.'), list.nextSibling);
+}
 async function load(){
   if(complete)return;
   if (!demoCatalog) {
-    showStatus();
-    showEmpty('Оформление заказа пока недоступно');
-    updateButtons();
+    renderServerCart();
     return;
   }
   const token=++revision;loading=true;failed=false;showStatus('Загрузка изделий…');updateButtons();
@@ -123,7 +140,7 @@ form.addEventListener('submit',async event=>{
   }catch{if(token!==revision)return;showStatus('Не удалось проверить актуальность изделий. Попробуйте ещё раз. Корзина сохранена.');}
   finally{if(token===revision){busy=false;updateButtons();}}
 });
-window.addEventListener('shopping:change',()=>{const next=key();if(next===cartKey||complete)return;cartKey=next;busy=false;load();});
+window.addEventListener('shopping:change',()=>{if(!demoCatalog){renderServerCart();return;}const next=key();if(next===cartKey||complete)return;cartKey=next;busy=false;load();});
 function showPayment(){const [title,description]=paymentStates[field('paymentState').value];$('[data-payment-state]').replaceChildren(make('h3','',title),make('p','checkout-note',description));}
 field('paymentState').addEventListener('change',showPayment);showPayment();
 // Keep fixed mobile actions out of the way of the on-screen keyboard.

@@ -26,7 +26,7 @@ test('06.4: USED item cannot inherit generic product photography',()=>{
   assert.equal(publicImagePath({...asset,objectKey:'site/images/../secret.webp'}),null);
   const product={slug:'ring',name:'Кольцо',category:{slug:'rings',name:'Кольца'},collections:[],media:[{asset,caption:'Общая'}]};
   const item={sku:'A',condition:'USED',priceKopecks:100n,branch:{publicSlug:'branch'},media:[],stones:[]};
-  assert.deepEqual(project(product,item).photos,[]);
+  assert.equal(project(product,item),null);
   assert.deepEqual(project(product,{...item,condition:'NEW'}).photos,['/site/images/products/example.webp']);
 });
 test('06.4: query includes published categories, collections and correct condition',async()=>{

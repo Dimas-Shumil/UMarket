@@ -12,7 +12,6 @@ test('06.2: staff UI is connected to API, has no embedded credentials or demo da
   assert.match(js, /request\(path\(\), 'DELETE', data\)/);
   assert.match(js, /delete: e\.email !== me\.email/);
   assert.doesNotMatch(js, /innerHTML|localStorage|sessionStorage/);
-  assert.match(await read('admin-pages/dashboard.html'), /data-owner-link hidden/);
   for (const page of ['accept-invitation','reset-password','forgot-password']) assert.match(await read('admin-pages/' + page + '.html'), /data-credentials method="post"/);
   const credentials = await read('site/js/admin-credentials.js');
   assert.match(credentials, /history\.replaceState/);

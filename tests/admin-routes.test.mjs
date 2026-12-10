@@ -35,3 +35,47 @@ for (const NODE_ENV of ['development', 'production']) test('06.1: HTML guard, pr
   assert.equal((await call('/api/admin/me')).status, 401);
   assert.equal((await call('/api/admin/auth/logout', { method: 'POST', headers: { origin: env.APP_URL } })).status, 403);
 });
+
+test('admin navigation keeps the same ordered links across accessible pages', async t => {
+  const env = { NODE_ENV: 'test', APP_URL: 'http://localhost:3000', PORT: 3000, TRUST_PROXY: 0, LOG_LEVEL: 'silent' };
+  const roles = ['OWNER', 'MANAGER', 'STAFF'];
+  const crypt = security('01'.repeat(32));
+  const tokens = roles.map((_, index) => String(index).repeat(43));
+  const rolesByDigest = new Map(tokens.map((token, index) => [crypt.digest('session', token), roles[index]]));
+  const db = {
+    session: { findFirst: async ({ where }) => ({
+      userId: rolesByDigest.get(where.tokenDigest), scope: 'ADMIN', user: { status: 'ACTIVE' }, lastSeenAt: new Date(),
+    }) },
+    employee: { findFirst: async ({ where }) => ({ role: where.userId }) },
+  };
+  const server = createApp({ env, probe: async () => 1, admin: adminRoutes(db, crypt, env) }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  const call = (path, token) => fetch('http://127.0.0.1:' + server.address().port + path, {
+    headers: { cookie: 'um_admin_session=' + token },
+  });
+
+  const ownerPaths = ['/admin/employees', '/admin/categories', '/admin/collections', '/admin/products'];
+  for (const [index, role] of roles.entries()) {
+    const expected = ['/admin', '/admin/branches', ...(role === 'OWNER' ? ownerPaths : []), '/admin/inventory'];
+    const pages = expected.map(path => [path, path]);
+    if (role === 'OWNER') {
+      pages.push(['/admin/products/new', '/admin/products'],
+        ['/admin/products/00000000-0000-4000-8000-000000000001/edit', '/admin/products']);
+    }
+    for (const [path, current] of pages) {
+      const response = await call(path + '?test=1', tokens[index]);
+      assert.equal(response.status, 200, role + ' ' + path);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      const html = await response.text();
+      const nav = html.match(/<nav class="sidebar"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
+      assert.ok(nav, path);
+      assert.deepEqual(Array.from(nav.matchAll(/href="([^"]+)"/g), match => match[1]), expected, path);
+      assert.deepEqual(Array.from(nav.matchAll(/href="([^"]+)" aria-current="page"/g), match => match[1]), [current], path);
+      assert.match(nav, /<button[^>]+>Выйти<\/button>/);
+    }
+    if (role !== 'OWNER') {
+      for (const path of ownerPaths) assert.equal((await call(path, tokens[index])).status, 403, role + ' ' + path);
+    }
+  }
+});

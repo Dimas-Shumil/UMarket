@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Товарный учёт — Ювелирный Маркет</title>
+  <link rel="stylesheet" href="/site/css/admin.min.css">
+  <script type="module" src="/site/js/admin-inventory.js"></script>
+</head>
+<body class="admin-dashboard">
+  <header class="topbar">
+    <div class="brand"><strong>Ювелирный Маркет</strong><span>Управление магазином</span></div>
+    <div class="identity" id="identity"></div>
+  </header>
+  <div class="workspace">
+    <nav class="sidebar" aria-label="Навигация">
+      <!-- admin-links -->
+      <button id="logout" type="button" class="subtle" disabled>Выйти</button>
+    </nav>
+    <main class="dashboard-content catalog-admin inventory">
+      <h1>Товарный учёт</h1>
+      <p class="notice" role="status" id="inventory-status">Загрузка…</p>
+      <section id="inventory-list" class="panel" aria-label="Экземпляры" hidden></section>
+      <section id="inventory-editor" class="panel catalog-editor" hidden>
+        <div class="section-heading">
+          <h2 tabindex="-1" id="item-title">Экземпляр</h2>
+          <button type="button" class="subtle" id="back-to-list">К списку</button>
+        </div>
+        <p id="item-meta" class="muted"></p>
+        <p id="editor-status" class="notice" role="status"></p>
+        <div id="item-conflict" class="panel" hidden>
+          <p>Ваши правки сохранены в форме. Сверьте их с данными на сервере.</p>
+          <dl id="item-comparison"></dl>
+          <button id="reload-item" type="button" class="subtle">Загрузить данные сервера</button>
+        </div>
+        <form id="item-form" autocomplete="off">
+          <fieldset id="item-fields">
+            <legend>Характеристики экземпляра</legend>
+            <div class="catalog-fields" id="item-selection">
+              <div id="model-picker">
+                <label>Модель
+                  <input id="model-query" type="search" maxlength="200" placeholder="Название модели">
+                </label>
+                <label for="model-id">Результаты поиска модели</label>
+                <select id="model-id" name="productId" required></select>
+                <p id="model-status" class="muted" role="status"></p>
+              </div>
+              <label>Филиал<select name="branchId" required></select></label>
+            </div>
+            <p class="muted" id="category-note"></p>
+            <div class="catalog-fields">
+              <label>Артикул<input name="sku" maxlength="120" required></label>
+              <label>УИН<input name="uin" maxlength="100"></label>
+              <label>Артикул производителя<input name="manufacturerSku" maxlength="120"></label>
+              <label>Состояние<select name="condition" required>
+                <option value="NEW">Новое</option><option value="USED">Бывшее в употреблении</option>
+              </select></label>
+              <label>Металл<input name="metal" maxlength="100"></label>
+              <label>Цвет металла<input name="color" maxlength="100"></label>
+              <label>Проба<input name="fineness" type="number" step="1" min="1" max="1000"></label>
+              <label>Вес, г<input name="weightGrams" inputmode="decimal" maxlength="13" placeholder="3,250"></label>
+              <label>Размер / длина<input name="sizeValue" inputmode="decimal" maxlength="11"></label>
+              <label>Единица размера<select name="sizeUnit">
+                <option value="">Не выбрана</option><option value="мм">мм</option><option value="см">см</option><option value="размер">Размер кольца</option>
+              </select></label>
+            </div>
+            <fieldset>
+              <legend>Вставки</legend>
+              <div id="stone-rows"></div>
+              <button type="button" class="subtle" id="add-stone">Добавить вставку</button>
+            </fieldset>
+            <fieldset>
+              <legend>Состояние и комплектность</legend>
+              <div class="catalog-fields">
+                <label>Фактическое состояние и выполненные работы<textarea name="conditionDescription" maxlength="4000" rows="3"></textarea></label>
+                <label>Дефекты и следы носки<textarea name="defects" maxlength="4000" rows="3"></textarea></label>
+                <label>Комплектность<textarea name="completeness" maxlength="2000" rows="3"></textarea></label>
+              </div>
+              <button type="button" class="subtle" id="no-defects">Дефекты не обнаружены</button>
+            </fieldset>
+          </fieldset>
+          <div class="catalog-actions"><button type="submit" id="save-item">Сохранить</button></div>
+        </form>
+        <form id="price-form" hidden>
+          <fieldset>
+            <legend>Стоимость</legend>
+            <div class="catalog-fields">
+              <label>Цена, ₽<input name="rubles" inputmode="decimal" maxlength="18" required></label>
+              <label>Причина изменения<input name="reason" maxlength="300" required></label>
+            </div>
+            <div class="catalog-actions"><button type="submit">Сохранить цену</button></div>
+          </fieldset>
+        </form>
+        <section id="item-gallery" hidden>
+          <h3>Фотографии экземпляра</h3>
+          <div id="media-editor">
+            <p id="item-photo-rule" class="muted"></p>
+            <p id="media-message" role="status" aria-live="polite"></p>
+            <div id="media-drop" class="media-drop">
+              <label for="media-files">Перетащите фотографии сюда или выберите файлы</label>
+              <input id="media-files" type="file" multiple accept="image/jpeg,image/png,image/webp">
+              <p class="muted">JPEG, PNG, WebP · до 25 МБ · до 20 фото</p>
+            </div>
+            <div id="media-queue" aria-live="polite"></div>
+            <p id="media-count" class="muted"></p>
+            <div id="photos" class="media-grid"></div>
+            <div class="catalog-actions">
+              <button id="media-save" type="button">Сохранить фото</button>
+              <button id="media-cancel" type="button" class="subtle">Отменить изменения фото</button>
+              <button id="media-reload" type="button" class="subtle">Обновить галерею</button>
+            </div>
+          </div>
+        </section>
+        <section id="item-documents" hidden><h3>Документы</h3><ul id="document-list"></ul></section>
+        <section id="item-actions" hidden>
+          <h3>Состояние записи</h3>
+          <label id="reason-label">Причина изменения статуса<input id="item-reason" maxlength="300"></label>
+          <div id="item-commands" class="catalog-actions"></div>
+        </section>
+        <details id="item-history" hidden>
+          <summary>История экземпляра</summary>
+          <div id="history-rows"></div>
+          <button id="history-more" type="button" class="subtle" hidden>Показать ещё</button>
+        </details>
+      </section>
+    </main>
+  </div>
+  <dialog id="media-dialog" class="media-dialog">
+    <button id="media-close" type="button" class="subtle">Закрыть</button><img id="media-large" alt="">
+  </dialog>
+</body>
+</html>

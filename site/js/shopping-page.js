@@ -42,7 +42,9 @@ function render() {
   const allowed=catalog.demo===true&&catalog.ready===true&&!blocked&&items.length>0;
   const checkout=actionButton('Оформить заказ',true,allowed?'/checkout':null);if(!allowed)checkout.disabled=true;
   if(allowed)checkout.addEventListener('click',()=>{try{saveQuote(sessionStorage,{items,total,blocked});}catch{}});
-  summary.append(checkout,make('p','shopping-meta',catalog.demo ? 'Демонстрационное оформление без регистрации. Оплата не производится.' : 'Оформление заказа пока недоступно.'),make('p','shopping-meta','Доставка по России · Самовывоз'));
+  if (catalog.demo) summary.append(checkout, make('p', 'shopping-meta', 'Демонстрационное оформление без регистрации. Оплата не производится.'));
+  else summary.append(actionButton('Посмотреть состав заказа', true, '/checkout'), make('p', 'shopping-meta', 'Оформление заказа пока недоступно.'));
+  summary.append(make('p','shopping-meta','Доставка по России · Самовывоз'));
   layout.append(list,summary);root.append(layout,link('Продолжить покупки','/catalog'));
 }
 async function load() {

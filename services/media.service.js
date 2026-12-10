@@ -4,29 +4,44 @@ import { assetKey, limits, variants } from '../config/media.js';
 import { mediaStorage } from '../lib/media-storage.js';
 import { inspectInput } from '../lib/image.js';
 import { convertImage } from '../lib/media-processing.js';
-import { ownerTransaction } from './admin-staff.service.js';
+import { inventoryTransaction, ownerTransaction } from './admin-staff.service.js';
 import { reject } from './auth.service.js';
 import { conflict, same } from './admin-catalog-policy.js';
+import { itemScope, requireItemAction, requiredItemPhotos } from './item-policy.js';
 import { publicImagePath, publicStock, publishedProduct } from './catalog.service.js';
 const deadline=ms=>new Date(Date.now()+ms);
 const scope=(kind,id)=>`${kind}:${id}`;
 const configuration=kind=>kind==='product'?{model:'product',links:'productMedia',fk:'productId',type:'Product'}:kind==='item'?{model:'item',links:'itemMedia',fk:'itemId',type:'Item'}:null;
 const linksEmpty={productMediaLinks:{none:{}},itemMediaLinks:{none:{}},branchMediaLinks:{none:{}},itemDocumentLinks:{none:{}}};
-const audit=(tx,actorId,objectType,objectId,action,requestId,changes)=>tx.auditEvent.create({data:{actorId,objectType,objectId,action,requestId,changes}});
+const audit=(tx,actorId,objectType,objectId,action,requestId,changes,branchId)=>tx.auditEvent.create({data:{actorId,objectType,objectId,action,requestId,changes,branchId}});
 const isPhoto=a=>a.storageKind==='UPLOAD'?a.mimeType==='image/webp':!!publicImagePath({...a,access:'PUBLIC'});
 const mediaDto=(link,kind,id)=>({assetId:link.asset.id,altText:link.altText??link.caption??'',url:link.asset.storageKind==='UPLOAD'?`/api/admin/${kind==='product'?'products':'items'}/${id}/media/preview/${link.asset.id}/thumb.webp`:publicImagePath({...link.asset,access:'PUBLIC'}),position:link.position});
-const selected=async(tx,kind,id,write=false)=>{const c=configuration(kind);if(!c)reject(400);const row=await tx[c.model].findUnique({where:{id},include:{media:{orderBy:[{position:'asc'},{id:'asc'}],include:{asset:true}}}});if(!row)reject(404);if(write&&kind==='product'&&row.status==='ARCHIVED')conflict('Сначала восстановите карточку из архива.');return row;};
+async function selected(tx, actor, kind, id, write = false) {
+  const config = configuration(kind);
+  if (!config) reject(400);
+  const item = kind === 'item';
+  const row = await tx[config.model].findFirst({
+    where: { id, ...(item && itemScope(actor)) },
+    include: { media: { orderBy: [{ position: 'asc' }, { id: 'asc' }], include: { asset: true } },
+      ...(item && { branch: { select: { active: true } }, product: { select: { status: true } } }) }
+  });
+  if (!row) reject(404);
+  if (write && item) requireItemAction(row, actor, 'media');
+  if (write && !item && row.status === 'ARCHIVED') conflict('Сначала восстановите карточку из архива.');
+  return row;
+}
 const gallery=(row,kind,id)=>({version:row.version,media:row.media.filter(m=>isPhoto(m.asset)).map(m=>mediaDto(m,kind,id))});
-export const publicAssetWhere=id=>({id,storageKind:'UPLOAD',state:'READY',access:'PUBLIC',mimeType:'image/webp',OR:[{productMediaLinks:{some:{product:{...publishedProduct,items:{some:{...publicStock,condition:'NEW'}}}}}},{itemMediaLinks:{some:{item:{...publicStock,product:publishedProduct}}}}]});
+export const publicAssetWhere=id=>({id,storageKind:'UPLOAD',state:'READY',access:'PUBLIC',mimeType:'image/webp',OR:[{productMediaLinks:{some:{product:{...publishedProduct,items:{some:{...publicStock,condition:'NEW'}}}}}},{itemMediaLinks:{some:{kind:'photo',item:{...publicStock,product:publishedProduct}}}}]});
 export function createMediaService(db,env){
   const storage=mediaStorage(env);
-  const transact=(session,fn)=>ownerTransaction(db,session,null,null,fn);
-  async function get(session,kind,id){return transact(session,async tx=>gallery(await selected(tx,kind,id),kind,id));}
-  async function authorizeUpload(session,kind,id){return transact(session,async(tx,actor)=>{await selected(tx,kind,id,true);if(await tx.asset.count({where:{createdById:actor.id,state:{in:['STAGED','UPLOADING']}}})>=limits.staged)reject(429);});}
+  const transact = (session, kind, fn) => kind === 'item'
+    ? inventoryTransaction(db, session, fn) : ownerTransaction(db, session, null, null, fn);
+  async function get(session,kind,id){return transact(session,kind,async(tx,actor)=>gallery(await selected(tx,actor,kind,id),kind,id));}
+  async function authorizeUpload(session,kind,id){return transact(session,kind,async(tx,actor)=>{await selected(tx,actor,kind,id,true);if(await tx.asset.count({where:{createdById:actor.id,state:{in:['STAGED','UPLOADING']}}})>=limits.staged)reject(429);});}
   async function upload(session,kind,id,input,operationId,temp,requestId){
     const {checksum}=await inspectInput(input);
-    const reservation=await transact(session,async(tx,actor)=>{
-      await selected(tx,kind,id,true);
+    const reservation=await transact(session,kind,async(tx,actor)=>{
+      await selected(tx,actor,kind,id,true);
       const existing=await tx.asset.findUnique({where:{uploadOperationId:operationId}});
       if(existing){if(existing.createdById!==actor.id||existing.uploadScope!==scope(kind,id)||existing.inputChecksum!==checksum||!['STAGED','READY'].includes(existing.state)||(existing.state==='STAGED'&&existing.expiresAt<=new Date()))conflict('Повторная загрузка конфликтует с предыдущей.');return {existing:true,asset:existing};}
       if(await tx.auditEvent.findFirst({where:{actorId:actor.id,objectType:configuration(kind).type,objectId:id,action:'MEDIA_UPLOADED',changes:{path:['operationId'],equals:operationId}}}))conflict('Эта загрузка уже была удалена. Выберите файл заново.');
@@ -39,11 +54,11 @@ export function createMediaService(db,env){
         const output=path.join(temp,'processed'), info=await convertImage(input,output);
         const meta=Object.fromEntries(Object.entries(info).map(([v,data])=>[v,{...data,key:assetKey(asset.id,v)}]));
         await storage.commit(asset.id,output);
-        await transact(session,async(tx,actor)=>{
-          await selected(tx,kind,id,true);
+        await transact(session,kind,async(tx,actor)=>{
+          const target = await selected(tx,actor,kind,id,true);
           const result=await tx.asset.updateMany({where:{id:asset.id,state:'UPLOADING',createdById:actor.id},data:{state:'STAGED',expiresAt:deadline(limits.ttl),width:info.large.width,height:info.large.height,sizeBytes:BigInt(info.large.sizeBytes),checksum:info.large.checksum,variants:meta}});
           if(result.count!==1)conflict('Загрузка больше недоступна.');
-          await audit(tx,actor.id,configuration(kind).type,id,'MEDIA_UPLOADED',requestId,{assetId:asset.id,operationId});
+          await audit(tx,actor.id,configuration(kind).type,id,'MEDIA_UPLOADED',requestId,{assetId:asset.id,operationId},target.branchId);
         });
       }catch(error){
         // Never delete files if the final transaction actually committed but acknowledgement was lost.
@@ -55,11 +70,12 @@ export function createMediaService(db,env){
   }
   async function save(session,kind,id,input,requestId){
     const c=configuration(kind);if(!c)reject(400);
-    return transact(session,async(tx,actor)=>{
-      const row=await selected(tx,kind,id), action=kind.toUpperCase()+'_MEDIA_UPDATED';
+    return transact(session,kind,async(tx,actor)=>{
+      const row=await selected(tx,actor,kind,id), action=kind.toUpperCase()+'_MEDIA_UPDATED';
       const previous=await tx.auditEvent.findFirst({where:{objectType:c.type,objectId:id,action,actorId:actor.id,changes:{path:['operationId'],equals:input.operationId}}});
       if(previous){if(!same(previous.changes.input,input))conflict('Идентификатор сохранения уже использован.');return previous.changes.result;}
-      if(kind==='product'&&row.status==='ARCHIVED')conflict('Сначала восстановите карточку из архива.');
+      if (kind === 'product' && row.status === 'ARCHIVED') conflict('Сначала восстановите карточку из архива.');
+      if (kind === 'item') requireItemAction(row, actor, 'media');
       if(row.version!==input.version)conflict('Карточка изменена в другой вкладке. Загрузите актуальную версию.');
       if(input.media.length>limits.gallery||new Set(input.media.map(x=>x.assetId)).size!==input.media.length)reject(400);
       const before=row.media.filter(m=>isPhoto(m.asset)), old=new Map(before.map(m=>[m.assetId,m])), other=row.media.filter(m=>!isPhoto(m.asset));
@@ -70,6 +86,12 @@ export function createMediaService(db,env){
         if(!isPhoto(asset)||!['READY','STAGED'].includes(asset.state))reject(409);
         if(asset.storageKind==='UPLOAD'){for(const v of Object.keys(variants))await storage.file(asset.id,v).catch(()=>conflict('Файл недоступен. Загрузите фотографию заново.'));}
         chosen.push({entry,asset,old:old.get(entry.assetId)});
+      }
+      if (kind === 'item' && row.condition === 'USED' && row.status === 'AT_BRANCH') {
+        const minimum = row.receivedAt ? requiredItemPhotos(row) : 1;
+        const eligible = chosen.filter(({ entry, asset, old }) => (!old || old.kind === 'photo') &&
+          publicImagePath({ ...asset, state: 'READY', access: 'PUBLIC' })).length;
+        if (eligible < minimum) conflict('Для изменения галереи сначала отправьте экземпляр на проверку или добавьте фотографии.');
       }
       const changed=await tx[c.model].updateMany({where:{id,version:input.version},data:{version:{increment:1}}});if(changed.count!==1)reject(409);
       // Delete/reinsert only photo links; preserve other kinds and their identifiers.
@@ -84,18 +106,18 @@ export function createMediaService(db,env){
       for(const [i,m] of other.entries())await tx[c.links].update({where:{id:m.id},data:{position:chosen.length+i}});
       const removed=before.filter(m=>!input.media.some(x=>x.assetId===m.assetId)).map(m=>m.assetId);
       if(removed.length)await tx.asset.updateMany({where:{id:{in:removed},storageKind:'UPLOAD',state:'READY',...linksEmpty},data:{state:'DELETING',access:'PRIVATE',expiresAt:new Date()}});
-      const result=gallery(await selected(tx,kind,id),kind,id);
-      await audit(tx,actor.id,c.type,id,action,requestId,{operationId:input.operationId,input,before:before.map(m=>({assetId:m.assetId,position:m.position,altText:m.altText??m.caption??''})),result});return result;
+      const result=gallery(await selected(tx,actor,kind,id),kind,id);
+      await audit(tx,actor.id,c.type,id,action,requestId,{operationId:input.operationId,input,before:before.map(m=>({assetId:m.assetId,position:m.position,altText:m.altText??m.caption??''})),after:input.media,result},row.branchId);return result;
     });
   }
-  async function cancel(session,kind,id,assetId,requestId){return transact(session,async(tx,actor)=>{
-    await selected(tx,kind,id);const a=await tx.asset.findUnique({where:{id:assetId}});if(!a)return;if(a.createdById!==actor.id||a.uploadScope!==scope(kind,id))reject(404);
+  async function cancel(session,kind,id,assetId,requestId){return transact(session,kind,async(tx,actor)=>{
+    const row=await selected(tx,actor,kind,id);const a=await tx.asset.findUnique({where:{id:assetId}});if(!a)return;if(a.createdById!==actor.id||a.uploadScope!==scope(kind,id))reject(404);
     if(a.state==='DELETING')return;if(a.state!=='STAGED')reject(409);
     await tx.asset.updateMany({where:{id:assetId,state:'STAGED',...linksEmpty},data:{state:'DELETING',expiresAt:new Date()}});
-    await audit(tx,actor.id,configuration(kind).type,id,'MEDIA_UPLOAD_CANCELLED',requestId,{assetId});
+    await audit(tx,actor.id,configuration(kind).type,id,'MEDIA_UPLOAD_CANCELLED',requestId,{assetId},row.branchId);
   });}
-  async function preview(session,kind,id,assetId,variant){return transact(session,async(tx,actor)=>{
-    const row=await selected(tx,kind,id);const a=await tx.asset.findUnique({where:{id:assetId}});
+  async function preview(session,kind,id,assetId,variant){return transact(session,kind,async(tx,actor)=>{
+    const row=await selected(tx,actor,kind,id);const a=await tx.asset.findUnique({where:{id:assetId}});
     if(!a||a.storageKind!=='UPLOAD'||!((a.state==='READY'&&row.media.some(m=>m.assetId===assetId))||(a.state==='STAGED'&&a.createdById===actor.id&&a.uploadScope===scope(kind,id)&&a.expiresAt>new Date())))reject(404);
     return storage.file(assetId,variant).catch(()=>reject(404));
   });}

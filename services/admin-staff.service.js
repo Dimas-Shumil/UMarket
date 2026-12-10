@@ -71,7 +71,7 @@ async function protectOwner(tx, actor, target) {
   if (target.active && target.user.status === 'ACTIVE' && await tx.employee.count({ where: workingOwner }) <= 1) reject(409);
 }
 
-export const ownerTransaction = (db, session, targetId, extraEmail, fn) => transaction(db, async tx => {
+const staffTransaction = (db, session, targetId, extraEmail, fn, ownerOnly) => transaction(db, async tx => {
     if (!session?.userId || session.scope !== 'ADMIN') reject(401);
     await lockOwner(tx);
     const actorKey = await tx.user.findUnique({ where: { id: session.userId }, select: { emailKey: true } });
@@ -80,12 +80,16 @@ export const ownerTransaction = (db, session, targetId, extraEmail, fn) => trans
     await lockEmails(tx, [actorKey.emailKey, ...(targetKey ? [targetKey.user.emailKey] : []), ...(extraEmail ? [extraEmail] : [])]);
     const locked = await tx.$queryRaw`SELECT id FROM "Session" WHERE id=${session.id}::uuid FOR UPDATE`;
     if (!locked.length || !await tx.session.findFirst({ where: { id: session.id, userId: session.userId, scope: 'ADMIN', ...active() }, select: { id: true } })) reject(401);
-    const actor = await tx.employee.findFirst({ where: { userId: session.userId, ...workingOwner }, include: { user: { select: { passwordHash: true } } } });
+    const actor = await tx.employee.findFirst({ where: { userId: session.userId, ...(ownerOnly ? workingOwner : { ...visible, active: true, user: { status: 'ACTIVE' } }) },
+      ...(ownerOnly && { include: { user: { select: { passwordHash: true } } } }) });
     if (!actor) reject(403);
     const target = targetId ? await tx.employee.findFirst({ where: { id: targetId, ...visible }, select }) : null;
     if (targetId && !target) reject(404);
     return fn(tx, actor, target);
   });
+
+export const ownerTransaction = (db, session, targetId, extraEmail, fn) => staffTransaction(db, session, targetId, extraEmail, fn, true);
+export const inventoryTransaction = (db, session, fn) => staffTransaction(db, session, null, null, fn, false);
 
 export function staffService(db, security) {
   // Every owner mutation uses the bootstrap lock and the same email lock as login/password reset.

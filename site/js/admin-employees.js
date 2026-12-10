@@ -171,7 +171,7 @@ async function init() {
   try {
     if (!(await context()).authenticated) return goLogin();
     me = await request('/me');
-    for (const link of document.querySelectorAll('[data-catalog-owner]')) link.hidden = me.role !== 'OWNER'; if (me.role !== 'OWNER') return location.replace('/admin');
+    if (me.role !== 'OWNER') return location.replace('/admin');
     find('[data-admin-email]').textContent = me.email;
     ({ branches } = await request('/branches')); branches = branches.map(b => ({ ...b, active: true }));
     for (const branch of branches) { const opt = document.createElement('option'); opt.value = branch.id; opt.textContent = branch.name; filters.elements.branchId.append(opt); }

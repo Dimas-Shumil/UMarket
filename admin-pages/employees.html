@@ -13,12 +13,10 @@
     <div class="identity"><strong data-admin-email></strong><span>Владелец</span></div>
   </header>
   <div class="workspace">
-    <aside class="sidebar" aria-label="Навигация">
-      <a href="/admin/branches">Филиалы</a>
-      <a href="/admin">Обзор</a><a href="/admin/employees" aria-current="page">Сотрудники</a>
-      <a href="/admin/categories" data-catalog-owner hidden>Категории</a><a href="/admin/collections" data-catalog-owner hidden>Коллекции</a><a href="/admin/products" data-catalog-owner hidden>Изделия</a>
+    <nav class="sidebar" aria-label="Навигация">
+      <!-- admin-links -->
       <button type="button" class="subtle" data-admin-logout disabled>Выйти</button>
-    </aside>
+    </nav>
     <main class="dashboard-content employees-content">
       <div class="section-heading"><div><h1>Сотрудники</h1><p class="muted">Управление персоналом и правами доступа</p></div><button type="button" data-create disabled>+ Добавить сотрудника</button></div>
       <p class="notice" role="status" data-admin-status>Загрузка…</p>

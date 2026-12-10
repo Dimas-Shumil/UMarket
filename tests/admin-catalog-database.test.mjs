@@ -60,6 +60,10 @@ test('06.4: migrations, authorization, catalog lifecycle, visibility, shopping a
  const branch=await db.branch.findFirstOrThrow({where:{active:true}});
  const [used,freshItem]=await Promise.all([db.item.create({data:{productId:product.id,branchId:branch.id,sku:'TEST-064-USED',condition:'USED',status:'AT_BRANCH',priceKopecks:10000n}}),db.item.create({data:{productId:product.id,branchId:branch.id,sku:'TEST-064-NEW',condition:'NEW',status:'AT_BRANCH',priceKopecks:5000n}})]);
  assert.equal((await json(api(path))).visible,true);assert.equal((await call(publicPath)).status,200);
+ const unphotographed=await json(call('/api/catalog?collection=history'));assert.deepEqual(unphotographed.products,[]);
+ await db.itemMedia.create({data:{item:{connect:{id:used.id}},kind:'photo',position:0,asset:{create:{
+   objectKey:'site/images/products/test-064-used.webp',mimeType:'image/webp',sizeBytes:100n,checksum:'test-064',access:'PUBLIC'
+ }}}});
  const historyList=await json(call('/api/catalog?collection=history'));assert.deepEqual(historyList.products.map(x=>x.sku),[used.sku]);
  const newList=await json(call('/api/catalog?collection=new'));assert.deepEqual(newList.products.map(x=>x.sku),[freshItem.sku]);
  assert.equal((await json(api(path+'/items'))).total,2);

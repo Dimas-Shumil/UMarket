@@ -3,7 +3,7 @@ import { request, context, goLogin, roleNames } from './admin.js';
 const byId = id => document.getElementById(id);
 const form = byId('card'), fields = form.elements, editor = byId('editor'), filters = byId('filters');
 const days = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
-const statuses = { AT_BRANCH:'В филиале', INSPECTION:'На проверке', DRAFT:'Черновики', IN_TRANSIT:'В пути', SOLD:'Проданы', WRITTEN_OFF:'Списаны' };
+const statuses = { AT_BRANCH:'В филиале', INSPECTION:'На проверке', DRAFT:'Черновики', IN_TRANSIT:'В пути', SOLD:'Проданы', WRITTEN_OFF:'Списаны', ARCHIVED:'Архив' };
 const services = { PICKUP:'Самовывоз', FITTING:'Примерка' };
 const simple = ['code','name','city','address','timezone','sortOrder','description','latitude','longitude'];
 let owner = false, current = null, page = 1, generation = 0, busy = false, dirty = false;
@@ -180,9 +180,8 @@ window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); }
 void run(async () => {
   if (!(await context()).authenticated) return goLogin();
   const me = await request('/me'); owner = me.role === 'OWNER';
-  for (const link of document.querySelectorAll('[data-catalog-owner]')) link.hidden = !owner;
   byId('identity').textContent = me.email + ' · ' + roleNames[me.role];
-  byId('add').hidden = byId('staff').hidden = byId('status-filter').hidden = !owner;
+  byId('add').hidden = byId('status-filter').hidden = !owner;
   if (owner) filters.elements.status.value = 'all';
   byId('logout').disabled = false; await refresh();
 });

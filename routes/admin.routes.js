@@ -1,9 +1,11 @@
+import { attachItems } from './admin-items.routes.js';
 import { attachMedia } from './admin-media.routes.js';
 import { attachCatalog } from './admin-catalog.routes.js';
 import { attachBranches } from './branches.routes.js';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { adminAuth } from '../middleware/admin-auth.js';
 import { adminService } from '../services/admin.service.js';
@@ -13,6 +15,24 @@ import { attachStaff } from './admin-staff.routes.js';
 
 const loginInput = z.strictObject({ email: z.string().trim().toLowerCase().max(254).email(), password: z.string().min(1).max(128) });
 const file = name => fileURLToPath(new URL('../admin-pages/' + name + '.html', import.meta.url));
+const sections = [
+  { path: '/', page: 'dashboard', label: 'Обзор' },
+  { path: '/branches', page: 'branches', label: 'Филиалы' },
+  { path: '/employees', page: 'employees', label: 'Сотрудники', ownerOnly: true },
+  { path: '/categories', page: 'categories', label: 'Категории', ownerOnly: true },
+  { path: '/collections', page: 'collections', label: 'Коллекции', ownerOnly: true },
+  { path: '/products', page: 'products', label: 'Изделия', ownerOnly: true },
+  { path: '/inventory', page: 'inventory', label: 'Товарный учёт' },
+];
+
+function navigation(activePath, isOwner) {
+  return sections.filter(section => isOwner || !section.ownerOnly).map(({ path, label }) => {
+    const href = path === '/' ? '/admin' : '/admin' + path;
+    const current = path === activePath ? ' aria-current="page"' : '';
+    return `<a href="${href}"${current}>${label}</a>`;
+  }).join('\n      ');
+}
+
 export function adminRoutes(db, security, env) {
   const api = express.Router(), pages = express.Router();
   const guard = adminAuth(db, security, env), auth = authService(db, security), service = adminService(db);
@@ -37,37 +57,28 @@ export function adminRoutes(db, security, env) {
   });
   api.get('/me', guard.requireEmployee, (req, res) => res.json(service.me(req.employee)));
   attachBranches(api, db, guard, service);
-  pages.get('/branches', guard.load, async (req, res) => {
-    if (!await guard.employee(req)) { guard.clear(res); return res.redirect('/admin/login'); }
-    res.sendFile(file('branches'));
-  });
   attachStaff(api, db, security, guard, limit);
   attachCatalog(api, db, guard);
   const media = env.NODE_ENV === 'test' && !env.UPLOADS_DIR ? null : attachMedia(api, db, guard, env);
-  const ownerPage = name => [guard.load, async (req,res) => {
+  attachItems(api, db, guard, media);
+  const sectionPage = ({ path, page, ownerOnly }) => async (req, res) => {
     const employee = await guard.employee(req);
     if (!employee) { guard.clear(res); return res.redirect('/admin/login'); }
-    if (employee.role !== 'OWNER') reject(403);
+    const isOwner = employee.role === 'OWNER';
+    if (ownerOnly && !isOwner) reject(403);
     if (req.params.catalogId && !z.uuid().safeParse(req.params.catalogId).success) reject(404);
-    res.sendFile(file(name));
-  }];
-  for (const name of ['categories','collections','products']) pages.get('/'+name,...ownerPage(name));
-  pages.get('/products/new',...ownerPage('product-edit'));
-  pages.get('/products/:catalogId/edit',...ownerPage('product-edit'));
-  pages.get('/employees', guard.load, async (req, res) => {
-    const employee = await guard.employee(req);
-    if (!employee) { guard.clear(res); return res.redirect('/admin/login'); }
-    if (employee.role !== 'OWNER') reject(403);
-    res.sendFile(file('employees'));
-  });
+
+    const html = await readFile(file(page), 'utf8');
+    res.type('html').send(html.replace('<!-- admin-links -->', navigation(path, isOwner)));
+  };
+  for (const section of sections) pages.get(section.path, guard.load, sectionPage(section));
+  const productEditor = sectionPage({ path: '/products', page: 'product-edit', ownerOnly: true });
+  pages.get('/products/new', guard.load, productEditor);
+  pages.get('/products/:catalogId/edit', guard.load, productEditor);
   for (const page of ['accept-invitation','reset-password','forgot-password']) pages.get('/' + page, guard.load, (_req, res) => res.sendFile(file(page)));
   pages.get('/login', guard.load, async (req, res) => {
     if (await guard.employee(req)) return res.redirect('/admin');
     res.sendFile(file('login'));
-  });
-  pages.get('/', guard.load, async (req, res) => {
-    if (!await guard.employee(req)) { guard.clear(res); return res.redirect('/admin/login'); }
-    res.sendFile(file('dashboard'));
   });
   return { api, pages, media };
 }

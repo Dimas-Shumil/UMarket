@@ -33,7 +33,9 @@ button.subtle:hover:not(:disabled) { background: #edf0e7; }
 .identity { display: grid; gap: .2rem; text-align: right; min-width: 0; overflow-wrap: anywhere; font-size: .85rem; }
 .workspace { display: grid; grid-template-columns: minmax(160px, 230px) minmax(0, 1fr); min-height: calc(100dvh - 80px); }
 .sidebar { background: white; border-right: 1px solid #dfe2d9; padding: 1rem; display: flex; flex-direction: column; gap: .75rem; }
-.sidebar a { background: #edf0e7; color: #424b34; font-weight: 650; border-radius: 9px; padding: .8rem 1rem; text-decoration: none; }
+.sidebar a { cursor: pointer; color: #424b34; font-weight: 650; border-radius: 9px; padding: .8rem 1rem; text-decoration: none; }
+.sidebar a[aria-current="page"] { background: #edf0e7; }
+.sidebar a:hover { text-decoration: underline; text-underline-offset: .2em; }
 .dashboard-content { width: min(100%, 1150px); padding: clamp(1rem, 4vw, 3rem); }
 .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 1.5rem 0; }
 .metric { display: grid; gap: .6rem; }
@@ -54,8 +56,6 @@ button.subtle:hover:not(:disabled) { background: #edf0e7; }
 
 // Stage 06.2: staff management. Flat rules keep the compiled CSS deterministic.
 .admin-link { color: #505b40; font-weight: 650; text-underline-offset: .2em; cursor: pointer; }
-.sidebar a { background: transparent; cursor: pointer; }
-.sidebar a[aria-current="page"], .sidebar a:hover { background: #edf0e7; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
 .section-heading p { margin-top: .5rem; }
 .staff-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -133,3 +133,27 @@ button.danger-button:hover:not(:disabled) { background: #f9eeec; }
 @media(max-width:600px){.media-drop{padding:12px}.media-grid{grid-template-columns:1fr}.media-actions button{min-height:44px}.media-progress{gap:8px}}
 
 .media-handle{touch-action:none;cursor:grab;font-size:12px;background:#f8f7f2!important;color:#35391f!important;border:1px solid #dcded1!important}
+
+.inventory {
+  #inventory-editor > form,
+  #inventory-editor > section,
+  #inventory-editor > details { margin-block: 1.25rem; }
+
+  fieldset { min-inline-size: 0; border: 0; padding: 0; margin: 0 0 1rem; }
+  legend { font-weight: 700; margin-bottom: .75rem; }
+  #model-picker { display: grid; align-content: start; gap: .35rem; min-width: 0; }
+  .inventory-stone { margin-block: .75rem; padding: .8rem; }
+  .inventory-stone button { margin-top: .5rem; }
+  #item-comparison { overflow-wrap: anywhere; }
+  #item-comparison dt { font-weight: 700; }
+  #item-comparison dd { margin: 0 0 .75rem; }
+  #history-rows { overflow-wrap: anywhere; }
+}
+.inventory-filters > label { min-width: 0; }
+.inventory-results { margin-top: .75rem; }
+.inventory-row { color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.inventory .catalog-fields,
+.inventory-filters {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+}
+.inventory .inventory-stone .catalog-fields { align-items: start; }

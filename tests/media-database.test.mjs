@@ -55,12 +55,12 @@ test('06.5: isolated PostgreSQL + HTTP + Sharp lifecycle, permissions, conflicts
   assert.equal((await fetch(host+publicPath)).status,404);
   await db.product.update({where:{id:product.id},data:{status:'PUBLISHED'}});
   assert.equal((await fetch(host+publicPath)).status,200);const catalog=await json(api('/api/catalog/media-ring?item='+fresh.sku));assert.equal(catalog.product.cardPhotos[0],'/media/'+b.assetId+'/thumb.webp');
-  const usedCatalog=await json(api('/api/catalog/media-ring?item='+used.sku));assert.deepEqual(usedCatalog.product.photos,[]);
-  // Reuse the internal Item service without exposing any Item edit route.
+  await json(api('/api/catalog/media-ring?item='+used.sku),404);
+  // Legacy items become visible when a real individual photo is attached.
   const service=createMediaService(db,env),storage=mediaStorage(env),temp=await storage.temporary(),input=path.join(temp,'original.jpg');await sharp(source).jpeg().toFile(input);
   const itemAsset=await service.upload(owner.session,'item',used.id,input,randomUUID(),temp,'test-item');await rm(temp,{recursive:true,force:true});await service.save(owner.session,'item',used.id,{version:1,operationId:randomUUID(),media:[{assetId:itemAsset.assetId,altText:'Дефект'}]},'test-item');
   const usedWithPhoto=await json(api('/api/catalog/media-ring?item='+used.sku));assert.deepEqual(usedWithPhoto.product.photos,['/media/'+itemAsset.assetId+'/medium.webp']);
-  assert.equal((await api('/api/admin/items/'+used.id+'/media','PUT',{version:2,operationId:randomUUID(),media:[]})).status,404);
+  assert.equal((await api('/api/admin/items/'+used.id+'/media','PUT',{version:2,operationId:randomUUID(),media:[]})).status,409);
   const race=await Promise.all([api(base,'PUT',{version:2,operationId:randomUUID(),media:[initial.media[1]]}),api(base,'PUT',{version:2,operationId:randomUUID(),media:[initial.media[0]]})]);assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
   const current=await json(api(base));assert.equal(current.version,3);assert.equal(current.media.length,1);
   const survivor=current.media[0].assetId,removed=survivor===a.assetId?b.assetId:a.assetId;assert.equal((await fetch(host+'/media/'+removed+'/thumb.webp')).status,404);

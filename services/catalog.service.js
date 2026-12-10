@@ -5,7 +5,7 @@ const imageTypes = ['image/webp', 'image/jpeg', 'image/png', 'image/avif', 'imag
 const imageKey = /^(?:\/)?site\/images\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.(?:webp|jpe?g|png|avif|gif)$/i;
 const branchSelect = { publicSlug: true, name: true, city: true, address: true };
 const media = {
-  where: { asset: { access: 'PUBLIC', state: 'READY', mimeType: { in: imageTypes } } },
+  where: { kind: 'photo', asset: { access: 'PUBLIC', state: 'READY', mimeType: { in: imageTypes } } },
   orderBy: [{ position: 'asc' }, { id: 'asc' }],
   select: { caption: true, altText: true, asset: { select: { id: true, objectKey: true, access: true, mimeType: true, storageKind: true, state: true } } },
 };
@@ -23,7 +23,19 @@ const itemSelect = {
   stones: { orderBy: { id: 'asc' }, select: { kind: true, cut: true, color: true, clarity: true, quantity: true, carats: true } },
   media,
 };
-const publicStock = { status: 'AT_BRANCH', branch: { active: true } };
+const readyPublicPhoto = { kind: 'photo', asset: {
+  access: 'PUBLIC', state: 'READY', mimeType: { in: imageTypes },
+  OR: [
+    { storageKind: 'UPLOAD', mimeType: 'image/webp', objectKey: { startsWith: 'media/', endsWith: '/large.webp' } },
+    { storageKind: 'STATIC', OR: [
+      { objectKey: { startsWith: 'site/images/' } }, { objectKey: { startsWith: '/site/images/' } }
+    ] }
+  ]
+} };
+const publicStock = {
+  status: 'AT_BRANCH', branch: { active: true },
+  OR: [{ condition: 'NEW' }, { condition: 'USED', media: { some: readyPublicPhoto } }]
+};
 const branchDto = ({ publicSlug, name, city, address }) => ({ id: publicSlug, name, city, address });
 
 export function publicImagePath(asset, variant = 'medium') {
@@ -39,6 +51,7 @@ function project(product, item) {
     if (!path) continue;
     if (!photos.has(path)) photos.set(path, {label:altText ?? caption,large:publicImagePath(asset,'large'),thumb:publicImagePath(asset,'thumb')});
   }
+  if (item.condition === 'USED' && !photos.size) return null;
   const stoneKinds = [...new Set(item.stones.map(stone => stone.kind))];
   const price = item.priceKopecks;
   return {
@@ -61,6 +74,7 @@ function project(product, item) {
 
 function representative(items) {
   return items.reduce((best, item) => {
+    if (!item) return best;
     if (!best) return item;
     const price = comparePrices(item.price, best.price);
     if (price < 0 || (price === 0 && item.sku < best.sku)) return item;
@@ -125,7 +139,7 @@ export function createCatalog(prisma) {
           metadata = { categories, collections, facets: filterOptions(filterItems) };
         }
         const products = records.flatMap(record => {
-          const items = selectProducts(record.items.map(item => project(record, item)), params);
+          const items = selectProducts(record.items.map(item => project(record, item)).filter(Boolean), params);
           if (requested.length) return items;
           const selected = representative(items);
           return selected ? [selected] : [];
@@ -140,7 +154,7 @@ export function createCatalog(prisma) {
       return snapshot(async db => {
         const [record] = await findProducts(db, { slug }, publicStock, 1);
         if (!record) return { demo: false, product: null, branches: [], related: [], alternative: false };
-        const items = record.items.map(item => project(record, item));
+        const items = record.items.map(item => project(record, item)).filter(Boolean);
         const product = sku === null ? representative(items) : items.find(item => item.sku === sku);
         if (!product) return { demo: false, product: null, branches: [], related: [], alternative: Boolean(sku) };
         const branches = new Map(record.items.map(item => [item.branch.publicSlug, branchDto(item.branch)]));
@@ -154,7 +168,8 @@ export function createCatalog(prisma) {
             ],
           }, publicStock, 4);
           for (const other of others) {
-            recommendations.push(representative(other.items.map(item => project(other, item))));
+            const recommendation = representative(other.items.map(item => project(other, item)));
+          if (recommendation) recommendations.push(recommendation);
           }
         }
         return { demo: false, product, branches: [...branches.values()], related: recommendations, alternative: false };
