@@ -57,8 +57,9 @@ test('admin navigation keeps the same ordered links across accessible pages', as
 
   const ownerPaths = ['/admin/employees', '/admin/categories', '/admin/collections', '/admin/products'];
   for (const [index, role] of roles.entries()) {
-    const expected = ['/admin', '/admin/branches', ...(role === 'OWNER' ? ownerPaths : []), '/admin/inventory', '/admin/reservations', '/admin/transfers', '/admin/sales', ...(role === 'OWNER' ? ['/admin/settings'] : [])];
+    const expected = ['/admin', '/admin/branches', ...(role === 'OWNER' ? ownerPaths : []), '/admin/inventory', '/admin/orders', '/admin/reservations', '/admin/transfers', '/admin/sales', ...(role === 'OWNER' ? ['/admin/settings'] : [])];
     const pages = expected.map(path => [path, path]);
+    pages.push(['/admin/orders/00000000-0000-4000-8000-000000000001','/admin/orders']);
     if (role === 'OWNER') {
       pages.push(['/admin/products/new', '/admin/products'],
         ['/admin/products/00000000-0000-4000-8000-000000000001/edit', '/admin/products']);

@@ -1,3 +1,4 @@
+import { attachAdminOrders } from './admin-orders.routes.js';
 import { attachTransfers } from './admin-transfers.routes.js';
 import { attachSales } from './admin-sales.routes.js';
 import { attachTradeSettings } from './admin-settings.routes.js';
@@ -27,6 +28,7 @@ const sections = [
   { path: '/collections', page: 'collections', label: 'Коллекции', ownerOnly: true },
   { path: '/products', page: 'products', label: 'Изделия', ownerOnly: true },
   { path: '/inventory', page: 'inventory', label: 'Товарный учёт' },
+  { path: '/orders', page: 'orders', label: 'Заказы' },
   { path: '/reservations', page: 'reservations', label: 'Резервы' },
   { path: '/transfers', page: 'transfers', label: 'Перемещения' },
   { path: '/sales', page: 'sales', label: 'Продажи' },
@@ -72,6 +74,7 @@ export function adminRoutes(db, security, env) {
   attachReservations(api, db, guard, security);
   attachTransfers(api,db,guard,media);
   attachSales(api, db, guard, security);
+  attachAdminOrders(api,db,guard,security,env);
   attachTradeSettings(api, db, guard);
   const sectionPage = ({ path, page, ownerOnly }) => async (req, res) => {
     const employee = await guard.employee(req);
@@ -84,6 +87,7 @@ export function adminRoutes(db, security, env) {
     res.type('html').send(html.replace('<!-- admin-links -->', navigation(path, isOwner)));
   };
   for (const section of sections) pages.get(section.path, guard.load, sectionPage(section));
+  pages.get('/orders/:catalogId',guard.load,sectionPage({path:'/orders',page:'order'}));
   const productEditor = sectionPage({ path: '/products', page: 'product-edit', ownerOnly: true });
   pages.get('/products/new', guard.load, productEditor);
   pages.get('/products/:catalogId/edit', guard.load, productEditor);

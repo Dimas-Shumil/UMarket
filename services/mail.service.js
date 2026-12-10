@@ -6,18 +6,23 @@ export { smtpSettings };
 export async function deliverOne(db, security, send, env, from) {
   const [job] = await db.$queryRaw`UPDATE "OutboxMessage" SET status='PROCESSING', attempts=attempts+1,
     "lockedUntil"=now()+interval '2 minutes' WHERE id=(SELECT id FROM "OutboxMessage"
-    WHERE kind='AUTH_EMAIL' AND ((status='PENDING' AND "nextAttemptAt"<=now()) OR
+    WHERE (kind='AUTH_EMAIL' OR (${process.env.ORDER_EMAIL_ENABLED==='1'}::boolean AND kind IN ('ORDER_CREATED','ORDER_CONFIRMED','ORDER_READY_FOR_PICKUP','ORDER_CANCELLED'))) AND ((status='PENDING' AND "nextAttemptAt"<=now()) OR
     (status='PROCESSING' AND "lockedUntil"<now())) ORDER BY "nextAttemptAt" LIMIT 1 FOR UPDATE SKIP LOCKED)
     RETURNING *`;
   if (!job) return;
   const where = { id: job.id, status: 'PROCESSING', attempts: job.attempts };
-  const challenge = await db.authChallenge.findUnique({ where: { id: job.operationId } });
-  if (!challenge || challenge.consumedAt || +challenge.expiresAt <= Date.now() || challenge.attempts >= 5) {
+  const challenge = job.kind==='AUTH_EMAIL'?await db.authChallenge.findUnique({ where: { id: job.operationId } }):null;
+  if (job.kind==='AUTH_EMAIL'&&(!challenge || challenge.consumedAt || +challenge.expiresAt <= Date.now() || challenge.attempts >= 5)) {
     await db.outboxMessage.updateMany({ where, data: { status: 'FAILED', lockedUntil: null, payload: {}, lastErrorCode: 'OBSOLETE' } });
     return;
   }
   try {
-    const { address, secret } = security.open(job.payload);
+    const { address, secret, subject, text } = security.open(job.payload);
+    if(job.kind!=='AUTH_EMAIL'){
+      const order=await db.order.findUnique({where:{id:job.operationId}});
+      if(!order|| (job.kind!=='ORDER_CREATED'&&order.email!==address)|| (job.kind==='ORDER_READY_FOR_PICKUP'&&order.status!=='READY_FOR_PICKUP')||(job.kind==='ORDER_CONFIRMED'&&['CANCELLED','COMPLETED'].includes(order.status))){await db.outboxMessage.updateMany({where,data:{status:'FAILED',lockedUntil:null,payload:{},lastErrorCode:'OBSOLETE'}});return;}
+      await send({from,to:address,subject,text});
+    }else{
     const verify = challenge.purpose === 'VERIFY_EMAIL';
     const invite = challenge.purpose === 'STAFF_INVITATION';
     const staffReset = challenge.purpose === 'STAFF_RESET_PASSWORD';
@@ -25,6 +30,7 @@ export async function deliverOne(db, security, send, env, from) {
     if (!verify) link.hash = new URLSearchParams({ id: challenge.id, token: secret }).toString();
     await send({ from, to: address, subject: verify ? 'Подтверждение электронной почты' : invite ? 'Приглашение в рабочий кабинет' : staffReset ? 'Восстановление рабочего доступа' : 'Восстановление пароля',
       text: verify ? 'Код подтверждения: ' + secret : (invite ? 'Для установки рабочего пароля (24 часа) откройте ссылку: ' : 'Для смены пароля (30 минут) откройте ссылку: ') + link.href });
+    }
   } catch {
     const terminal = job.attempts >= 5;
     await db.outboxMessage.updateMany({ where, data: { status: terminal ? 'FAILED' : 'PENDING', lockedUntil: null,

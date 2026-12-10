@@ -42,7 +42,7 @@ async function start() {
   if (stopping) return;
   const auth = security(process.env.AUTH_MASTER_KEY);
   const apiRouter = authRouter(database.prisma, auth, env);
-  stopReservations = startReservationExpiry(database.prisma, logger);
+  stopReservations = startReservationExpiry(database.prisma, logger, auth);
   stopMail = startMailer(database.prisma, auth, env, logger);
   server = http.createServer(createApp({ env, logger, probe: database.probe, apiRouter, admin: adminRoutes(database.prisma, auth, env), catalog: createCatalog(database.prisma) }));
   server.requestTimeout = 120_000; // Bounded multipart transfers (25 MiB).

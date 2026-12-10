@@ -148,19 +148,19 @@ export async function expireReservation(db, id) {
     return releaseLocked(tx, row, 'EXPIRED', null, undefined);
   });
 }
-export async function expireDueReservations(db, limit = 100) {
+export async function expireDueReservations(db, limit = 100, security) {
   const cutoff = await now(db);
   const rows = await db.reservation.findMany({ where: { status: 'ACTIVE', expiresAt: { lte: cutoff },
     origin:'EMPLOYEE', paymentState: { in: [...safeReleasePaymentStates] }, item:{transfers:{none:openTransfer}} }, orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
     take: limit, select: { id: true } });
   for (const { id } of rows) await expireReservation(db, id);
   const {expireDueOrders}=await import('./order.service.js');
-  await expireDueOrders(db,limit);
+  await expireDueOrders(db,limit,security);
 }
-export function startReservationExpiry(db, logger) {
+export function startReservationExpiry(db, logger, security) {
   let running;
   const tick = () => {
-    if (!running) running = expireDueReservations(db).catch(() => logger.error('Reservation expiry failed'))
+    if (!running) running = expireDueReservations(db,100,security).catch(() => logger.error('Reservation expiry failed'))
       .finally(() => { running = undefined; });
   };
   const timer = setInterval(tick, 15000);

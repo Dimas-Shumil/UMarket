@@ -24,15 +24,20 @@ export async function sellInTransaction(tx, actor, input, requestId, security) {
     const limit=discountLimit(actor.role,settings), calculated=calculateSale(base,input.discountMode,input.discountValue,limit,input.discountReason);
     if(!calculated||calculated.total.toString()!==input.expectedTotalKopecks) return denied('Недопустимая скидка или итоговая стоимость.');
     if(reservation && !await verifyReservationCode(tx,reservation,confirmationCode,security,time)) return denied('Код не подтверждён или временно заблокирован.');
+    return commitLockedSale(tx,actor,{item,reservation,operationId,base,calculated,limit,settings,input,time,requestId});
+  });
+}
+export const createSale=(db,session,input,requestId,security)=>inventoryTransaction(db,session,(tx,actor)=>sellInTransaction(tx,actor,input,requestId,security));
+
+// Shared write primitive: callers must hold stock locks and validate all business rules.
+export async function commitLockedSale(tx,actor,{item,reservation,operationId,base,calculated,limit,settings,input,time,requestId,snapshot}) {
     if(reservation) await tx.reservation.update({where:{id:reservation.id},data:{status:'COMPLETED',releasedAt:time}});
     const sale=await tx.offlineSale.create({data:{itemId:item.id,branchId:item.branchId,employeeId:actor.id,reservationId:reservation?.id??null,operationId,
       catalogPriceKopecks:item.priceKopecks,originalPriceKopecks:base,discountKopecks:calculated.discount,priceKopecks:calculated.total,
       discountReason:calculated.discount>0n?input.discountReason:null,discountLimitSnapshot:limit,paymentMethod:input.paymentMethod,soldAt:time,
-      snapshot:json({name:item.product.name,sku:item.sku,uin:item.uin,condition:item.condition,metal:item.metal,fineness:item.fineness,weightGrams:item.weightGrams,sizeValue:item.sizeValue,sizeUnit:item.sizeUnit,stones:item.stones,role:actor.role,settingsVersion:settings.version,reservedPriceKopecks:reservation?.reservedPriceKopecks??null,branchName:item.branch.name,employeeName:[actor.firstName,actor.lastName].filter(Boolean).join(' ')})}});
+      snapshot:json(snapshot??{name:item.product.name,sku:item.sku,uin:item.uin,condition:item.condition,metal:item.metal,fineness:item.fineness,weightGrams:item.weightGrams,sizeValue:item.sizeValue,sizeUnit:item.sizeUnit,stones:item.stones,role:actor.role,settingsVersion:settings.version,reservedPriceKopecks:reservation?.reservedPriceKopecks??null,branchName:item.branch.name,employeeName:[actor.firstName,actor.lastName].filter(Boolean).join(' ')})}});
     await tx.item.update({where:{id:item.id},data:{status:'SOLD',version:{increment:1}}});
     if(reservation) await tx.auditEvent.create({data:{objectType:'Item',objectId:item.id,branchId:item.branchId,actorId:actor.id,requestId,action:'RESERVATION_COMPLETED',changes:{reservation:dto({...reservation,status:'COMPLETED',releasedAt:time}),saleId:sale.id}}});
     await tx.auditEvent.create({data:{objectType:'Item',objectId:item.id,branchId:item.branchId,actorId:actor.id,requestId,action:'OFFLINE_SALE_CREATED',changes:{sale:json(sale)}}});
     return {status:201,result:json(sale)};
-  });
 }
-export const createSale=(db,session,input,requestId,security)=>inventoryTransaction(db,session,(tx,actor)=>sellInTransaction(tx,actor,input,requestId,security));

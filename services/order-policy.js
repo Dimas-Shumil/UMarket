@@ -1,9 +1,9 @@
 export const MAX_ITEMS=20, MAX_PENDING=3, QUOTE_MS=10*60_000, GUEST_MS=30*86400_000, MAX_HOLD_MS=72*3600_000;
 // Count real elapsed working minutes in each branch's IANA timezone, including DST.
 // BranchHours uses ISO weekdays (1=Monday) and same-day intervals.
-export function confirmationDeadline(start, branches, minutes) {
-  const startMs=+start, end=startMs+MAX_HOLD_MS;
-  if(!branches.length||!Number.isInteger(minutes)||minutes<1||minutes>720) return null;
+export function confirmationDeadline(start, branches, minutes, maxHours=72) {
+  const startMs=+start, end=startMs+maxHours*3600_000;
+  if(!Number.isInteger(maxHours)||maxHours<1||maxHours>72||!branches.length||!Number.isInteger(minutes)||minutes<1||minutes>720) return null;
   let latest=startMs;
   for(const branch of branches){
     if(!branch.hours?.length) return null;

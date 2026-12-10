@@ -106,6 +106,9 @@ model CustomerProfile {
 }
 
 model Employee {
+  orderVerifications OrderItemVerification[]
+  orderAdjustments OrderPriceAdjustment[]
+  orderIssues OrderIssue[]
   confirmedReservations Reservation[] @relation("ReservationConfirmer")
   firstName    String?
   lastName     String?
@@ -137,6 +140,7 @@ model Employee {
 }
 
 model Branch {
+  orderVerifications OrderItemVerification[]
   pickupOrders Order[]
   orderItems OrderItem[]
   id          String           @id @default(uuid()) @db.Uuid
@@ -713,6 +717,9 @@ model OfflineSale {
 }
 
 model ReservationSettings {
+  maxPendingHours Int @default(72)
+  deferredOrderHours Int @default(48)
+  paidPickupDays Int @default(14)
   confirmationMinutes Int @default(30)
   id Int @id @default(1)
   purchaseHours Int @default(2)
@@ -823,6 +830,10 @@ enum ReservationPhase {
 enum OrderStatus {
   PENDING_CONFIRMATION
   CANCELLED
+  CONFIRMED
+  PROCESSING
+  READY_FOR_PICKUP
+  COMPLETED
 }
 enum OrderFulfillment {
   PICKUP
@@ -838,8 +849,17 @@ enum OrderCancelReason {
   CUSTOMER_CANCELLED
   CONFIRMATION_TIMEOUT
   RESERVATION_EXPIRED
+  ITEM_UNAVAILABLE
+  ITEM_DAMAGED
+  EMPLOYEE_CANCELLED
 }
 model Order {
+  reserveUntil DateTime? @db.Timestamptz(3)
+  agreedItemsKopecks BigInt?
+  completedAt DateTime? @db.Timestamptz(3)
+  failedAttempts Int @default(0)
+  blockedUntil DateTime? @db.Timestamptz(3)
+  issues OrderIssue[]
   id String @id @default(uuid()) @db.Uuid
   number String @unique @default(dbgenerated("next_order_number()"))
   customerId String? @db.Uuid
@@ -877,9 +897,12 @@ model Order {
   @@index([customerId, status])
   @@index([guestSessionId, status])
   @@index([status, confirmationDueAt])
+  @@index([status, reserveUntil])
   @@index([pickupBranchId, status])
 }
 model OrderItem {
+  verification OrderItemVerification?
+  adjustments OrderPriceAdjustment[]
   id String @id @default(uuid()) @db.Uuid
   orderId String @db.Uuid
   order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
@@ -912,6 +935,7 @@ model OrderItemMedia {
   @@index([assetId])
 }
 model OrderOperation {
+  result Json?
   id String @id @db.Uuid
   ownerKey String
   action String
@@ -922,4 +946,46 @@ model OrderOperation {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   @@index([ownerKey, createdAt])
   @@index([orderId])
+}
+
+model OrderItemVerification {
+  id String @id @default(uuid()) @db.Uuid
+  orderItemId String @unique @db.Uuid
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  employeeId String @db.Uuid
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  branchId String @db.Uuid
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  available Boolean
+  reason String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+model OrderPriceAdjustment {
+  id String @id @default(uuid()) @db.Uuid
+  orderItemId String @db.Uuid
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  employeeId String @db.Uuid
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  orderVersion Int
+  previousPriceKopecks BigInt
+  catalogPriceKopecks BigInt
+  baseKopecks BigInt
+  newPriceKopecks BigInt
+  discountKopecks BigInt
+  reason String?
+  settingsVersion Int
+  discountLimitSnapshot Int?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([orderItemId, orderVersion])
+}
+model OrderIssue {
+  id String @id @default(uuid()) @db.Uuid
+  orderId String @db.Uuid
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  employeeId String? @db.Uuid
+  employee Employee? @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  code String
+  reason String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([orderId, code])
 }

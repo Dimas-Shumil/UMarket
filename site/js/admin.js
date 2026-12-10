@@ -105,3 +105,11 @@ export function uploadPhoto(path,file,operationId,progress){
   });
 }
 export { request, context, goLogin, roleNames };
+
+// A scoped count of work awaiting the current employee; no polling in hidden tabs.
+const ordersNav = document.querySelector('.sidebar a[href="/admin/orders"]');
+if(ordersNav && !location.pathname.startsWith('/admin/orders')){
+  let checking=false;
+  const refreshOrdersCount=async()=>{if(document.hidden||checking)return;checking=true;try{const {pending}=await request('/orders/summary');ordersNav.textContent='Заказы'+(pending?` (${pending})`:'');}catch{ /* navigation remains usable */ }finally{checking=false;}};
+  void refreshOrdersCount();setInterval(refreshOrdersCount,20000);
+}

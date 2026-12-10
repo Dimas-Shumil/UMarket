@@ -34,7 +34,7 @@ export async function loadCheckout(tx,identity,input,{lock=false}={}){
   }
   const settings=lock?await lockedSettings(tx,'reservations'):await tx.reservationSettings.findUniqueOrThrow({where:{id:1}});
   const time=await now(tx), branches=[...new Map(rows.map(r=>[r.item.branch.id,r.item.branch])).values()];
-  const due=confirmationDeadline(time,branches,settings.confirmationMinutes);
+  const due=confirmationDeadline(time,branches,settings.confirmationMinutes,settings.maxPendingHours);
   if(!due)orderConflict('Нет доступного графика подтверждения в ближайшие 72 часа.');
   const total=rows.reduce((sum,r)=>sum+r.item.priceKopecks,0n);
   if(total>9223372036854775807n)orderConflict('Сумма заказа превышает допустимую.');

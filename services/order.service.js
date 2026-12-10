@@ -3,18 +3,19 @@ import { equal } from '../config/auth.js';
 import { reject, consentCode } from './auth.service.js';
 import { buyerOwner, catalogLock, loadCheckout, orderConflict, quoteClaims } from './checkout.service.js';
 import { GUEST_MS, MAX_PENDING, ownerKey, orderPurpose, readQuote, jsonSafe } from './order-policy.js';
-import { guestDigest, guestSecret, checkOrderAccess } from './order-access.service.js';
+import { guestDigest, guestSecret, checkOrderAccess, pickupCode } from './order-access.service.js';
 import { lockItem, now, createLockedReservation, releaseLocked } from './reservation.service.js';
 import { canReleaseReservation } from './reservation-policy.js';
 import { openTransfer } from './transfer-policy.js';
+import { queueOrderMail } from './order-notification.service.js';
 import { lockedSession } from './shopping.service.js';
 const transaction=(db,fn)=>db.$transaction(fn,{isolationLevel:'ReadCommitted',timeout:20000,maxWait:10000});
-const include={items:{orderBy:{itemId:'asc'},include:{media:{include:{asset:true}}}},pickupBranch:{select:{name:true,address:true,publicSlug:true}}};
+const include={items:{orderBy:{itemId:'asc'},include:{media:{include:{asset:true}},reservation:true,adjustments:{orderBy:{orderVersion:'desc'},take:1}}},pickupBranch:{select:{name:true,address:true,publicSlug:true}}};
 const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])])):value;
 const fingerprint=(security,action,input)=>security.digest('order-operation-v1',JSON.stringify([action,canonical({...input,...(input.lineIds&&{lineIds:[...input.lineIds].sort()})})]));
 const lockOperation=(tx,id)=>tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${id},801))`;
 const load=(tx,id)=>tx.order.findUnique({where:{id},include});
-export function orderDto(row){return jsonSafe({id:row.id,number:row.number,status:row.status,fulfillmentMethod:row.fulfillmentMethod,paymentMethod:row.paymentMethod,pickupBranch:row.pickupBranch,itemsTotalKopecks:row.itemsTotalKopecks,deliveryKopecks:row.deliveryKopecks,totalKopecks:row.totalKopecks,currency:row.currency,confirmationDueAt:row.confirmationDueAt,createdAt:row.createdAt,cancelledAt:row.cancelledAt,cancelReason:row.cancelReason,version:row.version,items:row.items.map(l=>({id:l.id,priceKopecks:l.unitPriceKopecks,snapshot:l.snapshot,photos:l.media.map(m=>({url:`/api/orders/${row.id}/media/${m.assetId}/thumb.webp`,assetId:m.assetId})).filter(m=>m.url)}))});}
+export function orderDto(row,security){return jsonSafe({id:row.id,number:row.number,status:row.status,fulfillmentMethod:row.fulfillmentMethod,paymentMethod:row.paymentMethod,pickupBranch:row.pickupBranch,itemsTotalKopecks:row.agreedItemsKopecks??row.itemsTotalKopecks,originalItemsKopecks:row.itemsTotalKopecks,reserveUntil:row.reserveUntil,canCancel:!['CANCELLED','COMPLETED'].includes(row.status)&&row.items.every(l=>canReleaseReservation(l.reservation?.paymentState)),pickupCode:security&&row.status==='READY_FOR_PICKUP'?pickupCode(security,row.id):undefined,deliveryKopecks:row.deliveryKopecks,totalKopecks:row.fulfillmentMethod==='PICKUP'?(row.agreedItemsKopecks??row.totalKopecks):row.totalKopecks,currency:row.currency,confirmationDueAt:row.confirmationDueAt,createdAt:row.createdAt,cancelledAt:row.cancelledAt,cancelReason:row.cancelReason,version:row.version,items:row.items.map(l=>({id:l.id,priceKopecks:l.adjustments?.[0]?.newPriceKopecks??l.unitPriceKopecks,snapshot:l.snapshot,photos:l.media.map(m=>({url:`/api/orders/${row.id}/media/${m.assetId}/thumb.webp`,assetId:m.assetId})).filter(m=>m.url)}))});}
 async function audit(tx,row,action,requestId){await tx.auditEvent.create({data:{objectType:'Order',objectId:row.id,action,requestId,changes:{status:row.status,version:row.version,reason:row.cancelReason??null}}});}
 export async function createOrder(db,session,input,security,requestId){return transaction(db,async tx=>{
   await catalogLock(tx);const identity=await buyerOwner(tx,session),key=ownerKey(security,identity);
@@ -23,7 +24,7 @@ export async function createOrder(db,session,input,security,requestId){return tr
   const prior=await tx.orderOperation.findUnique({where:{id:operationId}});
   if(prior){if(prior.ownerKey!==key||prior.action!=='CREATE'||!equal(prior.fingerprint,hash))orderConflict('Идентификатор операции уже использован.');return {row:await load(tx,prior.orderId),replay:true};}
   const time=await now(tx);
-  if(await tx.order.count({where:{...identity,status:'PENDING_CONFIRMATION'}})>=MAX_PENDING)reject(429);
+  if(await tx.order.count({where:{...identity,status:{notIn:['CANCELLED','COMPLETED']}}})>=MAX_PENDING)reject(429);
   if(await tx.orderOperation.count({where:{ownerKey:key,action:'CREATE',createdAt:{gt:new Date(+time-15*60_000)}}})>=5)reject(429);
   const claims=readQuote(security,input.quote,equal);
   if(!claims||claims.owner!==key||claims.expiresAt<=+time)orderConflict('Расчёт устарел.');
@@ -39,6 +40,7 @@ export async function createOrder(db,session,input,security,requestId){return tr
     if(r.assets.length)await tx.orderItemMedia.createMany({data:r.assets.map(asset=>({orderItemId:line.id,assetId:asset.id,checksum:asset.checksum}))});
   }
   await audit(tx,order,'ORDER_CREATED',requestId);
+  await queueOrderMail(tx,order,'ORDER_CREATED',security);
   await tx.orderOperation.create({data:{id:operationId,ownerKey:key,action:'CREATE',fingerprint:hash,resultCode:201,orderId:id}});
   const removed=await tx.cartLine.deleteMany({where:{id:{in:data.rows.map(r=>r.line.id)}}});if(removed.count!==data.rows.length)orderConflict('Корзина изменилась.');
   return {row:await load(tx,id),replay:false};
@@ -54,18 +56,37 @@ async function cancelLocked(tx,id,{session,secret,security,operationId,requestId
   for(const l of ref.items)await lockItem(tx,l.itemId);
   await tx.$queryRaw`SELECT id FROM "Order" WHERE id=${id}::uuid FOR UPDATE`;
   const row=await tx.order.findUniqueOrThrow({where:{id}}),time=await now(tx);
-  if(row.status==='PENDING_CONFIRMATION'){
+  if(row.status==='COMPLETED'){if(expiry)return null;orderConflict('Заказ уже завершён.');}
+  if(row.status!=='CANCELLED'){
     const holds=await tx.reservation.findMany({where:{id:{in:ref.items.map(l=>l.reservationId)}}});
-    if(expiry&&row.confirmationDueAt>time)return null;
+    if(expiry&&(row.reserveUntil??row.confirmationDueAt)>time)return null;
     if(holds.length!==ref.items.length||holds.some(h=>h.status!=='ACTIVE'||h.origin!=='ORDER'||!canReleaseReservation(h.paymentState))||await tx.transfer.findFirst({where:{itemId:{in:ref.items.map(l=>l.itemId)},...openTransfer},select:{id:true}})){
-      if(expiry)return null;orderConflict('Отмена заблокирована: проверьте состояние оплаты и перемещения.');
+      await recordOrderIssue(tx,id,'RELEASE_BLOCKED','Небезопасное состояние резервов или оплаты.');return expiry?null:{blocked:true};
     }
-    for(const hold of holds){const outcome=await releaseLocked(tx,hold,expiry?'EXPIRED':'CANCELLED',null,requestId,true);if(outcome.status!==200||outcome.result.status==='ACTIVE')orderConflict('Резерв изменился.');}
-    const updated=await tx.order.update({where:{id},data:{status:'CANCELLED',cancelledAt:time,cancelReason:expiry?'CONFIRMATION_TIMEOUT':'CUSTOMER_CANCELLED',version:{increment:1}}});await audit(tx,updated,'ORDER_CANCELLED',requestId);
+    await releaseOrderGroup(tx,row,holds,{time,expiry,reason:expiry?(row.confirmedAt?'RESERVATION_EXPIRED':'CONFIRMATION_TIMEOUT'):'CUSTOMER_CANCELLED',requestId});
+    if(security)await queueOrderMail(tx,await tx.order.findUniqueOrThrow({where:{id}}),'ORDER_CANCELLED',security);
   }
   if(!expiry)await tx.orderOperation.create({data:{id:operationId,ownerKey:key,action:'CANCEL',fingerprint:hash,resultCode:200,orderId:id}});
   return load(tx,id);
 }
-export const cancelOrder=(db,id,session,secret,operationId,security,requestId)=>{if(!session?.id)reject(401);return transaction(db,tx=>cancelLocked(tx,id,{session,secret,security,operationId,requestId}));};
-export const expireOrder=(db,id)=>transaction(db,tx=>cancelLocked(tx,id,{expiry:true}));
-export async function expireDueOrders(db,limit=100){const time=await now(db);const rows=await db.order.findMany({where:{status:'PENDING_CONFIRMATION',confirmationDueAt:{lte:time},items:{every:{reservation:{paymentState:{in:['NOT_STARTED','CONFIRMED_UNPAID']},item:{transfers:{none:openTransfer}}}}}},select:{id:true},orderBy:[{confirmationDueAt:'asc'},{id:'asc'}],take:limit});for(const {id} of rows)await expireOrder(db,id);}
+export async function cancelOrder(db,id,session,secret,operationId,security,requestId){if(!session?.id)reject(401);const result=await transaction(db,tx=>cancelLocked(tx,id,{session,secret,security,operationId,requestId}));if(result?.blocked)orderConflict('Отмена заблокирована: проверьте состояние оплаты и перемещения.');return result;}
+export const expireOrder=(db,id,security)=>transaction(db,tx=>cancelLocked(tx,id,{expiry:true,security}));
+export async function expireDueOrders(db,limit=100,security){
+  const time=await now(db),where={status:{in:['PENDING_CONFIRMATION','CONFIRMED','PROCESSING','READY_FOR_PICKUP']},OR:[{reserveUntil:null,confirmationDueAt:{lte:time}},{reserveUntil:{lte:time}}]};
+  // Unsafe orders are recorded separately; do not starve releasable orders.
+  const safe={items:{every:{reservation:{paymentState:{in:['NOT_STARTED','CONFIRMED_UNPAID']}},item:{transfers:{none:openTransfer}}}}};
+  const rows=await db.order.findMany({where:{AND:[where,safe]},select:{id:true},orderBy:[{confirmationDueAt:'asc'},{id:'asc'}],take:limit});for(const {id} of rows)await expireOrder(db,id,security);
+  const blocked=await db.order.findMany({where:{AND:[where,{NOT:safe}],issues:{none:{code:'RELEASE_BLOCKED'}}},select:{id:true},take:limit});for(const {id} of blocked)await expireOrder(db,id,security);
+}
+export async function recordOrderIssue(tx,id,code,reason,employeeId=null){if(!await tx.orderIssue.findUnique({where:{orderId_code:{orderId:id,code}}}))await tx.orderIssue.create({data:{orderId:id,code,reason,employeeId}});}
+// All Item locks and Order lock are held by caller; no partial release.
+export async function releaseOrderGroup(tx,row,holds,{time,expiry=false,reason,requestId,actorId=null,quarantineItemId=null}){
+  if(!holds.length||holds.some(h=>h.status!=='ACTIVE'||h.origin!=='ORDER'||!canReleaseReservation(h.paymentState)))orderConflict('Отмена заблокирована.');
+  for(const hold of holds){const outcome=await releaseLocked(tx,hold,expiry?'EXPIRED':'CANCELLED',actorId,requestId,true);if(outcome.status!==200||outcome.result.status==='ACTIVE')orderConflict('Резерв изменился.');}
+  const issues=await tx.orderIssue.findMany({where:{orderId:row.id,code:{startsWith:'ITEM_'}}});
+  const rejected=await tx.orderItem.findMany({where:{orderId:row.id,verification:{is:{available:false}}},select:{itemId:true}});
+  const quarantine=new Set([quarantineItemId,...issues.map(i=>i.code.slice(5)),...rejected.map(l=>l.itemId)].filter(Boolean));
+  for(const itemId of quarantine){const hold=holds.find(h=>h.itemId===itemId);if(!hold)continue;await tx.item.update({where:{id:itemId},data:{status:'INSPECTION',version:{increment:1}}});await tx.auditEvent.create({data:{objectType:'Item',objectId:itemId,branchId:hold.branchId,actorId,requestId,action:'ORDER_ITEM_QUARANTINED',changes:{orderId:row.id,status:'INSPECTION'}}});}
+  const updated=await tx.order.update({where:{id:row.id},data:{status:'CANCELLED',cancelledAt:time,cancelReason:reason,version:{increment:1}}});
+  await tx.auditEvent.create({data:{objectType:'Order',objectId:row.id,action:'ORDER_CANCELLED',actorId,requestId,changes:{status:updated.status,version:updated.version,reason,quarantineItemIds:[...quarantine]}}});return updated;
+}

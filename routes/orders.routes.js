@@ -21,18 +21,18 @@ export function attachOrders(api,db,security,env){
   api.post('/orders',orderLimit(50),orderResponse(async(req,res)=>{
     if(production)reject(503);
     const {row,replay}=await createOrder(db,req.session,parseOrder(orderInput,req.body),security,req.id);
-    issueGuestCookie(res,row,security,production);res.status(replay?200:201).json(orderDto(row));
+    issueGuestCookie(res,row,security,production);res.status(replay?200:201).json(orderDto(row,security));
   }));
   api.get('/orders/operations/:operationId',orderLimit(50),orderResponse(async(req,res)=>{
     const operationId=parseOrder(uuid,req.params.operationId),row=await recoverOrder(db,req.session,operationId,security);
-    issueGuestCookie(res,row,security,production);res.json(orderDto(row));
+    issueGuestCookie(res,row,security,production);res.json(orderDto(row,security));
   }));
   api.get('/orders/:orderId',orderLimit(100),orderResponse(async(req,res)=>{
-    const row=await getOrder(db,id(req),req.session,secret(req),security);res.json(orderDto(row));
+    const row=await getOrder(db,id(req),req.session,secret(req),security);res.json(orderDto(row,security));
   }));
   api.post('/orders/:orderId/cancel',orderLimit(30),orderResponse(async(req,res)=>{
     const {operationId}=parseOrder(z.strictObject({operationId:uuid}),req.body);
-    const row=await cancelOrder(db,id(req),req.session,secret(req),operationId,security,req.id);res.json(orderDto(row));
+    const row=await cancelOrder(db,id(req),req.session,secret(req),operationId,security,req.id);res.json(orderDto(row,security));
   }));
   api.get('/orders/:orderId/media/:assetId/thumb.webp',orderResponse(async(req,res)=>{
     const row=await getOrder(db,id(req),req.session,secret(req),security),assetId=parseOrder(uuid,req.params.assetId);

@@ -106,7 +106,7 @@ export function changeBranch(db, session, action, id, input, requestId) {
     } else {
       const active = action === 'ACTIVATED';
       if (before.active === active) throw new BranchConflict('Филиал уже в выбранном состоянии.');
-      if(!active && await tx.order.count({where:{status:'PENDING_CONFIRMATION',OR:[{pickupBranchId:id},{items:{some:{sourceBranchId:id}}}]}}))throw new BranchConflict('Филиал участвует в действующих заказах.');
+      if(!active && await tx.order.count({where:{status:{notIn:['COMPLETED','CANCELLED']},OR:[{pickupBranchId:id},{items:{some:{sourceBranchId:id}}}]}}))throw new BranchConflict('Филиал участвует в действующих заказах.');
       if(!active && before.pendingTransfers)throw new BranchConflict('Филиал участвует в незавершённых перемещениях.');
       if (!active && before.pendingStock) throw new BranchConflict('Остались незавершённые экземпляры: ' + before.pendingStock + '. Проверьте остатки в карточке.');
       if (!active && before.employees.length) {

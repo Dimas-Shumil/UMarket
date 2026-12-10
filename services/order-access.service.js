@@ -16,3 +16,5 @@ export async function checkOrderAccess(tx,row,session,secret,security){
   if(row.guestSessionId&&row.guestAccessExpiresAt>new Date()&&/^[a-f0-9]{64}$/.test(secret||'')&&equal(row.guestAccessDigest,guestDigest(security,row.id,secret)))return;
   reject(404);
 }
+
+export const pickupCode=(security,id)=>security.digest('order-pickup-code-v1',id).slice(0,16).toUpperCase();

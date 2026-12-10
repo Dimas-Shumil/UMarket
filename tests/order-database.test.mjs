@@ -17,8 +17,10 @@ import {createOrder,cancelOrder,expireOrder} from '../services/order.service.js'
 import {checkoutQuote} from '../services/checkout.service.js';
 import {reserveInTransaction,cancelInTransaction,expireDueReservations,createLockedReservation,lockItem} from '../services/reservation.service.js';
 import {createTransferInTransaction} from '../services/transfer.service.js';
-import {guestDigest,guestSecret} from '../services/order-access.service.js';
+import {guestDigest,guestSecret,pickupCode} from '../services/order-access.service.js';
 import {sellInTransaction} from '../services/offline-sale.service.js';
+import {adminOrderOperation,quoteOrderPrice} from '../services/admin-order.service.js';
+import {orderDetail,listOrders} from '../services/order-read.service.js';
 
 test('08.1: isolated PostgreSQL checkout, grouped holds, history, authorization and competing transactions',async t=>{
  assert.equal(process.env.NODE_ENV,'test');const env={...loadEnv(),CATALOG_DEMO:false,LOG_LEVEL:'silent'};
@@ -112,4 +114,42 @@ test('08.1: isolated PostgreSQL checkout, grouped holds, history, authorization 
    });return {id,stock};
  }
  const due=await dueFixture(),unsafe=await dueFixture(true);await expireDueReservations(db);assert.equal((await db.order.findUniqueOrThrow({where:{id:due.id}})).cancelReason,'CONFIRMATION_TIMEOUT');assert.equal(await db.reservation.count({where:{itemId:{in:due.stock.map(i=>i.id)},status:'EXPIRED'}}),2);assert.equal((await db.order.findUniqueOrThrow({where:{id:unsafe.id}})).status,'PENDING_CONFIRMATION');assert.equal(await db.reservation.count({where:{itemId:{in:unsafe.stock.map(i=>i.id)},status:'ACTIVE'}}),2);
+ // 08.2: real administrative sessions, multi-branch checks, immutable holds and sale receipts.
+ const ownerSession=(await issueSession(db,crypt,staff.id,'ADMIN')).session;
+ async function branchStaff(branch){const email=randomUUID()+'@example.test';const u=await db.user.create({data:{email,emailKey:email,passwordHash:'test',status:'ACTIVE',employee:{create:{role:'STAFF'}}},include:{employee:true}});await db.employeeBranch.create({data:{employeeId:u.employee.id,branchId:branch.id}});return {actor:u.employee,session:(await issueSession(db,crypt,u.id,'ADMIN')).session};}
+ const sa=await branchStaff(a),sb=await branchStaff(b);
+ const fresh=id=>db.order.findUniqueOrThrow({where:{id}});
+ async function action(r,kind,data={},session=ownerSession,client=db){return adminOrderOperation(client,session,r.id,kind,{operationId:randomUUID(),version:(await fresh(r.id)).version,...data},'test82',crypt);}
+ const ma=await item(a),mb=await item(b),multiBuyer=await buyer([ma,mb]),multi=(await make(multiBuyer,await payload(multiBuyer,'SHIPPING'))).row;
+ const la=multi.items.find(l=>l.itemId===ma.id),lb=multi.items.find(l=>l.itemId===mb.id),originalHolds=(await hold(multi)).map(h=>h.id).sort();
+ const scoped=await orderDetail(db,sa.actor,multi.id);assert.equal(scoped.email,null);assert.equal(scoped.items.find(l=>l.id===lb.id).snapshot,undefined);assert.equal(scoped.items.find(l=>l.id===la.id).canConfirm,true);
+ assert.ok((await listOrders(db,sa.actor,{q:multi.number})).rows.some(r=>r.id===multi.id));assert.ok(!(await listOrders(db,sa.actor,{q:multiBuyer.session.id})).rows.some(r=>r.id===multi.id));
+ await assert.rejects(action(multi,'CONFIRM',{lineId:lb.id},sa.session),e=>e.status===404);
+ const oldVersion=(await fresh(multi.id)).version;
+ assert.equal((await action(multi,'CONFIRM',{lineId:la.id},sa.session)).status,200);assert.ok((await hold(multi)).every(h=>h.phase==='PENDING_CONFIRMATION'&&h.status==='ACTIVE'));
+ assert.equal((await action(multi,'CONFIRM',{lineId:lb.id,version:oldVersion},sb.session)).status,409);
+ assert.equal((await action(multi,'CONFIRM',{lineId:lb.id},sb.session,db2)).status,200);
+ const confirmed=await fresh(multi.id);assert.equal(confirmed.status,'CONFIRMED');assert.equal(+confirmed.reserveUntil-+confirmed.confirmedAt,48*3600000);assert.deepEqual((await hold(multi)).map(h=>h.id).sort(),originalHolds);assert.ok((await hold(multi)).every(h=>h.phase==='CONFIRMED'&&h.status==='ACTIVE'));
+ assert.equal((await action(multi,'PROCESS')).status,409);assert.equal((await action(multi,'ADMIN_CANCEL',{reason:'Тест отмены'})).status,200);
+ // Same-branch pickup: historical price, code verification and all-or-nothing sale.
+ const pa=await item(),pb=await item(),pickupBuyer=await buyer([pa,pb]),pickup=(await make(pickupBuyer,await payload(pickupBuyer))).row;
+ for(const l of pickup.items)assert.equal((await action(pickup,'CONFIRM',{lineId:l.id},sa.session)).status,200);
+ await assert.rejects(db.order.update({where:{id:pickup.id},data:{status:'READY_FOR_PICKUP',version:{increment:1}}}));
+ await db.item.update({where:{id:pa.id},data:{priceKopecks:9000n,version:{increment:1}}});
+ const priceInput={lines:pickup.items.map(l=>({lineId:l.id,discountMode:'percent',discountValue:'500',reason:'Согласованная скидка'}))};
+ const quote=await quoteOrderPrice(db,sa.session,pickup.id,priceInput,crypt);assert.equal(quote.status,200);assert.equal(quote.result.totalKopecks,'18050');
+ assert.equal((await action(pickup,'PRICE',{...priceInput,proof:quote.result.proof},sa.session)).status,200);assert.equal((await fresh(pickup.id)).agreedItemsKopecks,18050n);
+ assert.equal((await action(pickup,'PROCESS',{},sa.session)).status,200);assert.equal((await action(pickup,'READY',{},sa.session)).status,200);
+ const saleData={expectedTotalKopecks:'18050',paymentMethod:'CASH',paymentReceived:true,confirmationCode:pickupCode(crypt,pickup.id)};
+ assert.equal((await action(pickup,'COMPLETE',{...saleData,confirmationCode:'0000000000000000'},sa.session)).status,409);assert.equal((await fresh(pickup.id)).failedAttempts,1);
+ const saleRequest={...saleData,operationId:randomUUID(),version:(await fresh(pickup.id)).version};
+ const lastSale=[pa.id,pb.id].sort()[1];await sql.query(`CREATE FUNCTION fail_sale82_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW."itemId"='${lastSale}'::uuid THEN RAISE EXCEPTION 'test rollback'; END IF; RETURN NEW; END $$; CREATE TRIGGER fail_sale82_test BEFORE INSERT ON "OfflineSale" FOR EACH ROW EXECUTE FUNCTION fail_sale82_test();`);
+ try{await assert.rejects(adminOrderOperation(db,sa.session,pickup.id,'COMPLETE',saleRequest,'test82',crypt));assert.equal((await fresh(pickup.id)).status,'READY_FOR_PICKUP');assert.equal(await db.offlineSale.count({where:{itemId:{in:[pa.id,pb.id]}}}),0);assert.ok((await hold(pickup)).every(h=>h.status==='ACTIVE'));}finally{await sql.query('DROP TRIGGER fail_sale82_test ON "OfflineSale"; DROP FUNCTION fail_sale82_test();');}
+ const completed=await Promise.all([db,db2].map(client=>adminOrderOperation(client,sa.session,pickup.id,'COMPLETE',saleRequest,'test82',crypt)));assert.ok(completed.every(r=>r.status===200));assert.equal((await fresh(pickup.id)).status,'COMPLETED');assert.equal(await db.offlineSale.count({where:{itemId:{in:[pa.id,pb.id]}}}),2);assert.equal(await db.item.count({where:{id:{in:[pa.id,pb.id]},status:'SOLD'}}),2);assert.ok((await hold(pickup)).every(h=>h.status==='COMPLETED'));assert.equal((await action(pickup,'ADMIN_CANCEL',{reason:'Тест отмены'})).status,409);
+ // Missing item stays out of the catalog; unsafe payment does not release the group.
+ const missing=await item(),other=await item(),badBuyer=await buyer([missing,other]),bad=(await make(badBuyer,await payload(badBuyer))).row;
+ assert.equal((await action(bad,'REJECT',{lineId:bad.items.find(l=>l.itemId===missing.id).id,reason:'Не найдено при проверке',cancelReason:'ITEM_UNAVAILABLE'},sa.session)).status,200);assert.equal((await fresh(bad.id)).status,'CANCELLED');assert.equal((await db.item.findUniqueOrThrow({where:{id:missing.id}})).status,'INSPECTION');assert.equal(await available(other),1);
+ const locked=await item(),lockedBuyer=await buyer([locked]),lockedOrder=(await make(lockedBuyer,await payload(lockedBuyer))).row;await db.reservation.update({where:{id:lockedOrder.items[0].reservationId},data:{paymentState:'UNKNOWN'}});
+ assert.equal((await action(lockedOrder,'REJECT',{lineId:lockedOrder.items[0].id,reason:'Не найдено при проверке',cancelReason:'ITEM_UNAVAILABLE'},sa.session)).status,409);assert.equal((await fresh(lockedOrder.id)).status,'PENDING_CONFIRMATION');assert.ok((await hold(lockedOrder)).every(h=>h.status==='ACTIVE'));assert.equal(await db.orderIssue.count({where:{orderId:lockedOrder.id}}),2);
+
 });
