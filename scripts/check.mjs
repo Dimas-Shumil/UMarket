@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 
-const exclude = new Set(['node_modules', '.git', 'generated', 'uploads', 'coverage']);
+const exclude = new Set(['node_modules', '.git', 'generated', 'uploads', 'coverage', 'test-results', 'playwright-report']);
 async function walk(dir) {
   let files = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
