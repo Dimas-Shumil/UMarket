@@ -22,7 +22,7 @@ async function activeBranches(tx,a,b){
 }
 const activeHold=async(tx,itemId)=>{await tx.$queryRaw`SELECT id FROM "Reservation" WHERE "itemId"=${itemId}::uuid AND status='ACTIVE' FOR UPDATE`;return tx.reservation.findFirst({where:{itemId,status:'ACTIVE'}});};
 const safeHold=(r,time)=>!r||(canReleaseReservation(r.paymentState)&&r.expiresAt>time);
-export async function createTransferInTransaction(tx,actor,input,requestId){
+export async function createTransferInTransaction(tx,actor,input,requestId,fittingId=null){
   const {operationId,...payload}=input;
   await lockItem(tx,input.itemId);
   const item=await tx.item.findUnique({where:{id:input.itemId},include:{product:true}});
@@ -38,11 +38,12 @@ export async function createTransferInTransaction(tx,actor,input,requestId){
     if(!await activeBranches(tx,item.branchId,input.destinationBranchId))return denied('Выберите другой активный филиал.');
     if(expected<=time)return denied('Планируемое прибытие должно быть в будущем.');
     if(hold&&(actor.role==='STAFF'||side==='destination'))reject(403);
+    if(hold?.origin==='FITTING'&&(!fittingId||!await tx.fittingRequest.findFirst({where:{id:fittingId,reservationId:hold.id,status:'CONFIRMED',destinationBranchId:input.destinationBranchId,cancellationRequestedAt:null}})))return denied('Резерв управляется примеркой.');
     if(hold?.origin==='ORDER')return denied('Резерв управляется заказом.');
     if(!safeHold(hold,time))return denied('Резерв просрочен или оплата блокирует перемещение.');
     if(hold&&(input.purpose!==hold.purpose&&!(hold.purpose==='PURCHASE'&&input.purpose==='CONSOLIDATION')))return denied('Назначение не соответствует резерву.');
     const settings=await lockedSettings(tx,'reservations');
-    const row=await tx.transfer.create({data:{itemId:item.id,sourceBranchId:item.branchId,destinationBranchId:input.destinationBranchId,reservationId:hold?.id??null,purpose:input.purpose,reason:input.reason,comment:input.comment||null,createdById:actor.id,createdAt:time,expectedArrivalAt:expected,originalReservationExpiresAt:hold?.expiresAt??null,postArrivalHoldHours:settings.transferArrivalHours,reservationPolicyVersion:settings.version}});
+    const row=await tx.transfer.create({data:{itemId:item.id,sourceBranchId:item.branchId,destinationBranchId:input.destinationBranchId,reservationId:hold?.id??null,fittingRequestId:fittingId,purpose:input.purpose,reason:input.reason,comment:input.comment||null,createdById:actor.id,createdAt:time,expectedArrivalAt:expected,originalReservationExpiresAt:hold?.expiresAt??null,postArrivalHoldHours:settings.transferArrivalHours,reservationPolicyVersion:settings.version}});
     await auditTransfer(tx,row,actor.id,requestId,'TRANSFER_CREATED',null,input.reason,hold);
     return {status:201,result:transferDto(row)};
   });
@@ -60,6 +61,7 @@ export async function changeTransferInTransaction(tx,actor,id,command,input,requ
     if(row.version!==input.version||!canCommand(row,command))return denied('Перемещение изменилось или действие недоступно.');
     const time=await now(tx),hold=await activeHold(tx,row.itemId);
     if(reference.orderItem){const g=await tx.orderLogistics.findUniqueOrThrow({where:{id:row.orderLogisticsId},include:{order:true}});if(['confirm','dispatch'].includes(command)&&(g.cancellationRequestedAt||g.order.reserveUntil<=time))return denied('Отмена или истечение резерва блокирует отправку.');}
+    if(row.fittingRequestId&&['confirm','dispatch'].includes(command)){const f=await tx.fittingRequest.findUniqueOrThrow({where:{id:row.fittingRequestId}});if(f.cancellationRequestedAt||f.issue||!hold||hold.expiresAt<=time)return denied('Примерка блокирует отправку.');}
     if(!await activeBranches(tx,row.sourceBranchId,row.destinationBranchId))return denied('Один из филиалов неактивен.');
     if(['confirm','dispatch'].includes(command)&&hold&&!canReleaseReservation(hold.paymentState))return denied('Оплата блокирует отправление.');
     if(['receive','receive-return'].includes(command)){const stock=await tx.item.findUniqueOrThrow({where:{id:row.itemId},select:{sku:true,uin:true}});if(stock.sku!==input.sku||(stock.uin??null)!==input.uin)return denied('Артикул или УИН не совпадает. Зафиксируйте проблему.');}
@@ -85,7 +87,8 @@ export async function changeTransferInTransaction(tx,actor,id,command,input,requ
       if(current.logistics.cancellationRequestedAt&&!current.logistics.transfers.some(t=>openTransfer.status.in.includes(t.status))&&current.items.every(l=>canReleaseReservation(l.reservation.paymentState)&&l.reservation.status==='ACTIVE')){const cancelled=await releaseOrderGroup(tx,current,current.items.map(l=>l.reservation),{time,reason:current.logistics.cancellationReason,requestId,actorId:actor.id});await queueOrderMail(tx,cancelled,'ORDER_CANCELLED',security);}
       else {await refreshLogisticsAfterTransfer(tx,oid,updated,command,actor,requestId);const result=await loadLogisticsOrder(tx,oid);if(command==='dispatch')await queueLogisticsMail(tx,result,'ORDER_TRANSFER_STARTED',updated.id,security,{transferId:updated.id});if(command==='receive'&&logisticsView(result,time)?.status==='ASSEMBLED'){for(const kind of ['ORDER_ASSEMBLED','ORDER_ASSEMBLED_STAFF'])await queueLogisticsMail(tx,result,kind,`${result.logistics.id}:${result.logistics.version}`,security,{planVersion:result.logistics.version});}if(command==='issue'||updated.damaged)await queueLogisticsMail(tx,result,'ORDER_LOGISTICS_ISSUE',input.operationId,security,{transferId:updated.id});}
     }
-    if(command==='cancel'&&hold&&!reference.orderItem){const current=await tx.reservation.findUniqueOrThrow({where:{id:hold.id}});await expireLocked(tx,current,actor.id,requestId);}
+    if(row.fittingRequestId){const {fittingAfterTransfer}=await import('./fitting.service.js');await fittingAfterTransfer(tx,updated,command,actor,requestId,security);}
+    if(command==='cancel'&&hold&&!reference.orderItem&&!row.fittingRequestId){const current=await tx.reservation.findUniqueOrThrow({where:{id:hold.id}});await expireLocked(tx,current,actor.id,requestId);}
     return ok(transferDto(updated));
   });
 }

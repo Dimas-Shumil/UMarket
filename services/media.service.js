@@ -15,7 +15,7 @@ import { publicImagePath, publicStock, publishedProduct } from './catalog.servic
 const deadline=ms=>new Date(Date.now()+ms);
 const scope=(kind,id)=>`${kind}:${id}`;
 const configuration=kind=>kind==='product'?{model:'product',links:'productMedia',fk:'productId',type:'Product'}:kind==='item'?{model:'item',links:'itemMedia',fk:'itemId',type:'Item'}:null;
-const linksEmpty={orderMedia:{none:{}},productMediaLinks:{none:{}},itemMediaLinks:{none:{}},branchMediaLinks:{none:{}},itemDocumentLinks:{none:{}}};
+const linksEmpty={orderMedia:{none:{}},fittingMedia:{none:{}},productMediaLinks:{none:{}},itemMediaLinks:{none:{}},branchMediaLinks:{none:{}},itemDocumentLinks:{none:{}}};
 const audit=(tx,actorId,objectType,objectId,action,requestId,changes,branchId)=>tx.auditEvent.create({data:{actorId,objectType,objectId,action,requestId,changes,branchId}});
 const isPhoto=a=>a.storageKind==='UPLOAD'?a.mimeType==='image/webp':!!publicImagePath({...a,access:'PUBLIC'});
 const mediaDto=(link,kind,id)=>({assetId:link.asset.id,altText:link.altText??link.caption??'',url:link.asset.storageKind==='UPLOAD'?`/api/admin/${kind==='product'?'products':'items'}/${id}/media/preview/${link.asset.id}/thumb.webp`:publicImagePath({...link.asset,access:'PUBLIC'}),position:link.position});

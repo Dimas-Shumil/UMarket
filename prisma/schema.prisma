@@ -91,6 +91,8 @@ model User {
 }
 
 model CustomerProfile {
+  fittings FittingRequest[]
+  consultations ConsultationRequest[]
   orders Order[]
   id           String         @id @default(uuid()) @db.Uuid
   firstName    String?
@@ -106,6 +108,10 @@ model CustomerProfile {
 }
 
 model Employee {
+  fittingIssuesOpened FittingIssue[] @relation("FittingIssueOpener")
+  fittingIssuesResolved FittingIssue[] @relation("FittingIssueResolver")
+  fittings FittingRequest[]
+  consultations ConsultationRequest[]
   deliverySettings DeliverySettings[]
   issueResolutions OrderIssueResolution[]
   logisticsAssignments OrderLogistics[]
@@ -145,6 +151,10 @@ model Employee {
 }
 
 model Branch {
+  sourceFittings FittingRequest[] @relation("FittingSource")
+  destinationFittings FittingRequest[] @relation("FittingDestination")
+  preferredConsultations ConsultationRequest[] @relation("ConsultationPreferred")
+  assignedConsultations ConsultationRequest[] @relation("ConsultationAssigned")
   coordinatedOrders OrderLogistics[] @relation("LogisticsCoordinator")
   consolidationOrders OrderLogistics[] @relation("LogisticsConsolidation")
   shipments Shipment[]
@@ -232,6 +242,7 @@ enum SessionScope {
 }
 
 model Session {
+  consultations ConsultationRequest[]
   orders Order[]
   scope         SessionScope   @default(BUYER)
   id            String         @id @default(uuid()) @db.Uuid
@@ -304,6 +315,8 @@ model LegalVersion {
 }
 
 model ConsentEvent {
+  fitting FittingRequest?
+  consultation ConsultationRequest?
   order Order?
   id             String           @id @default(uuid()) @db.Uuid
   purpose        String
@@ -385,6 +398,8 @@ model ProductCollection {
 }
 
 model Item {
+  fittings FittingRequest[]
+  consultations ConsultationRequest[]
   orderItems OrderItem[]
   id                   String             @id @default(uuid()) @db.Uuid
   sku                  String             @unique
@@ -455,6 +470,7 @@ model ItemPriceHistory {
 
 model Asset {
   orderMedia OrderItemMedia[]
+  fittingMedia FittingRequestMedia[]
   storageKind       String         @default("STATIC")
   state             String         @default("READY")
   width             Int?
@@ -645,6 +661,7 @@ enum ReservationPaymentState {
 }
 
 model Reservation {
+  fittingRequest FittingRequest?
   origin ReservationOrigin @default(EMPLOYEE)
   phase ReservationPhase @default(CONFIRMED)
   confirmedAt DateTime? @db.Timestamptz(3)
@@ -725,6 +742,11 @@ model OfflineSale {
 }
 
 model ReservationSettings {
+  fittingMaxActive Int @default(3)
+  fittingHorizonDays Int @default(7)
+  fittingLateMinutes Int @default(30)
+  fittingVisitMinutes Int @default(60)
+  fittingExtensionHours Int @default(24)
   maxPendingHours Int @default(72)
   deferredOrderHours Int @default(48)
   paidPickupDays Int @default(14)
@@ -780,6 +802,9 @@ enum TransferIssue {
 }
 
 model Transfer {
+  fittingRequestId String? @db.Uuid
+  fittingRequest FittingRequest? @relation(fields: [fittingRequestId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  @@index([fittingRequestId])
   orderItemId String? @db.Uuid
   orderItem OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   orderLogisticsId String? @db.Uuid
@@ -836,6 +861,7 @@ model Transfer {
 enum ReservationOrigin {
   EMPLOYEE
   ORDER
+  FITTING
 }
 enum ReservationPhase {
   PENDING_CONFIRMATION
@@ -1145,4 +1171,143 @@ model OrderIssueResolution {
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   reason String
   createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+enum FittingStatus {
+  PENDING_CONFIRMATION
+  CONFIRMED
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+enum ConsultationStatus {
+  NEW
+  IN_PROGRESS
+  WAITING_CUSTOMER
+  COMPLETED
+  CANCELLED
+}
+model FittingRequest {
+  id String @id @default(uuid()) @db.Uuid
+  number String @unique
+  customerId String @db.Uuid
+  customer CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  itemId String @db.Uuid
+  item Item @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  reservationId String @unique @db.Uuid
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  sourceBranchId String @db.Uuid
+  sourceBranch Branch @relation("FittingSource", fields: [sourceBranchId], references: [id], onDelete: Restrict)
+  destinationBranchId String @db.Uuid
+  destinationBranch Branch @relation("FittingDestination", fields: [destinationBranchId], references: [id], onDelete: Restrict)
+  responsibleEmployeeId String? @db.Uuid
+  responsibleEmployee Employee? @relation(fields: [responsibleEmployeeId], references: [id], onDelete: Restrict)
+  consentId String @unique @db.Uuid
+  consent ConsentEvent @relation(fields: [consentId], references: [id], onDelete: Restrict)
+  firstName String
+  phone String
+  email String
+  comment String?
+  snapshot Json
+  requestedVisitAt DateTime @db.Timestamptz(3)
+  scheduledVisitAt DateTime? @db.Timestamptz(3)
+  confirmationDueAt DateTime @db.Timestamptz(3)
+  readyAt DateTime? @db.Timestamptz(3)
+  checkedInAt DateTime? @db.Timestamptz(3)
+  status FittingStatus @default(PENDING_CONFIRMATION)
+  outcome String?
+  cancellationRequestedAt DateTime? @db.Timestamptz(3)
+  cancelReason String?
+  completedAt DateTime? @db.Timestamptz(3)
+  issue String?
+  version Int @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  transfers Transfer[]
+  operations FittingOperation[]
+  issues FittingIssue[]
+  media FittingRequestMedia[]
+  @@index([customerId,status])
+  @@index([phone,status])
+  @@index([sourceBranchId,status])
+  @@index([destinationBranchId,status])
+}
+model FittingOperation {
+  id String @id @db.Uuid
+  fittingId String @db.Uuid
+  fitting FittingRequest @relation(fields: [fittingId], references: [id], onDelete: Restrict)
+  actorKey String
+  action String
+  fingerprint String
+  result Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([fittingId,createdAt])
+}
+model ConsultationRequest {
+  id String @id @default(uuid()) @db.Uuid
+  number String @unique
+  customerId String? @db.Uuid
+  customer CustomerProfile? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  guestSessionId String? @db.Uuid
+  guestSession Session? @relation(fields: [guestSessionId], references: [id], onDelete: Restrict)
+  firstName String
+  phone String?
+  email String?
+  preferredContactMethod String
+  topic String
+  comment String?
+  itemId String? @db.Uuid
+  item Item? @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  preferredBranchId String? @db.Uuid
+  preferredBranch Branch? @relation("ConsultationPreferred", fields: [preferredBranchId], references: [id], onDelete: Restrict)
+  assignedBranchId String? @db.Uuid
+  assignedBranch Branch? @relation("ConsultationAssigned", fields: [assignedBranchId], references: [id], onDelete: Restrict)
+  responsibleEmployeeId String? @db.Uuid
+  responsibleEmployee Employee? @relation(fields: [responsibleEmployeeId], references: [id], onDelete: Restrict)
+  consentId String @unique @db.Uuid
+  consent ConsentEvent @relation(fields: [consentId], references: [id], onDelete: Restrict)
+  status ConsultationStatus @default(NEW)
+  outcome String?
+  version Int @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  operations ConsultationOperation[]
+  @@index([assignedBranchId,status])
+}
+model ConsultationOperation {
+  id String @id @db.Uuid
+  consultationId String @db.Uuid
+  consultation ConsultationRequest @relation(fields: [consultationId], references: [id], onDelete: Restrict)
+  actorKey String
+  action String
+  fingerprint String
+  result Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([consultationId,createdAt])
+}
+
+model FittingIssue {
+  id String @id @default(uuid()) @db.Uuid
+  fittingId String @db.Uuid
+  fitting FittingRequest @relation(fields: [fittingId], references: [id], onDelete: Restrict)
+  description String
+  openedAt DateTime @default(now()) @db.Timestamptz(3)
+  openedById String? @db.Uuid
+  openedBy Employee? @relation("FittingIssueOpener", fields: [openedById], references: [id], onDelete: Restrict)
+  resolvedAt DateTime? @db.Timestamptz(3)
+  resolvedById String? @db.Uuid
+  resolvedBy Employee? @relation("FittingIssueResolver", fields: [resolvedById], references: [id], onDelete: Restrict)
+  resolution String?
+  @@index([fittingId, openedAt])
+}
+model FittingRequestMedia {
+  id String @id @default(uuid()) @db.Uuid
+  fittingId String @db.Uuid
+  fitting FittingRequest @relation(fields: [fittingId], references: [id], onDelete: Restrict)
+  assetId String @db.Uuid
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  checksum String
+  @@unique([fittingId, assetId])
+  @@index([assetId])
 }

@@ -16,7 +16,7 @@ export function tradeItem(item) {
   const photo=asset?.storageKind==='UPLOAD'?`/api/admin/items/${item.id}/trade-photo/${asset.id}/thumb.webp`:asset?publicImagePath({...asset,access:'PUBLIC'}):null;
   return json({id:item.id,transfer:item.transfers?.[0]??null,sku:item.sku,uin:item.uin,name:item.product.name,status:item.status,productStatus:item.product.status,branchId:item.branchId,branchName:item.branch?.name,branchActive:item.branch?.active,version:item.version,priceKopecks:item.priceKopecks,condition:item.condition,metal:item.metal,fineness:item.fineness,weightGrams:item.weightGrams,sizeValue:item.sizeValue,sizeUnit:item.sizeUnit,color:item.color,conditionDescription:item.conditionDescription,defects:item.defects,completeness:item.completeness,stones:item.stones.map(({kind,quantity,carats,cut,color,clarity})=>({kind,quantity,carats,cut,color,clarity})),photo});
 }
-const reservationView=(r, actor, time)=>({...dto(r),item:tradeItem(r.item),branch:r.branch,createdBy:r.createdBy,customerName:r.customerName,customerPhone:(actor.role==='STAFF'||(r.origin==='ORDER'&&actor.role!=='OWNER'))&&r.customerPhone?'•••'+r.customerPhone.slice(-4):r.customerPhone,identified:!!r.codeDigest,overdue:r.status==='ACTIVE'&&!r.item.transfers?.length&&r.expiresAt<=time,blockedByPayment:r.status==='ACTIVE'&&!['NOT_STARTED','CONFIRMED_UNPAID'].includes(r.paymentState),serverNow:time.toISOString()});
+const reservationView=(r, actor, time)=>({...dto(r),item:tradeItem(r.item),branch:r.branch,createdBy:r.createdBy,customerName:r.origin==='FITTING'&&actor.role!=='OWNER'?null:r.customerName,customerPhone:(actor.role==='STAFF'||(r.origin!=='EMPLOYEE'&&actor.role!=='OWNER'))&&r.customerPhone?'•••'+r.customerPhone.slice(-4):r.customerPhone,identified:!!r.codeDigest,overdue:r.status==='ACTIVE'&&!r.item.transfers?.length&&r.expiresAt<=time,blockedByPayment:r.status==='ACTIVE'&&!['NOT_STARTED','CONFIRMED_UNPAID'].includes(r.paymentState),serverNow:time.toISOString()});
 export async function listReservations(db,actor,query) {
   const {q,branchId,purpose,status,page,limit}=query;
   return db.$transaction(async tx=>{
@@ -26,7 +26,7 @@ export async function listReservations(db,actor,query) {
     return {total,page,limit,rows:rows.map(r=>reservationView(r,actor,time))};
   },{isolationLevel:'RepeatableRead'});
 }
-export async function reservationDetail(db,actor,id){const r=await db.reservation.findFirst({where:{id,...itemScope(actor)},include});if(!r)reject(404);const time=(await db.$queryRaw`SELECT clock_timestamp()::timestamptz(3) AS now`)[0].now;return {...reservationView(r,actor,time),canRecoverCode:r.origin!=='ORDER'&&!!r.codeDigest&&r.status==='ACTIVE'&&r.expiresAt>time&&await codeIssuer(db,r)===actor.id};}
+export async function reservationDetail(db,actor,id){const r=await db.reservation.findFirst({where:{id,...itemScope(actor)},include});if(!r)reject(404);const time=(await db.$queryRaw`SELECT clock_timestamp()::timestamptz(3) AS now`)[0].now;return {...reservationView(r,actor,time),canRecoverCode:r.origin==='EMPLOYEE'&&!!r.codeDigest&&r.status==='ACTIVE'&&r.expiresAt>time&&await codeIssuer(db,r)===actor.id};}
 export async function reservationHistory(db,actor,id,{page,limit}){
   const r=await db.reservation.findFirst({where:{id,...itemScope(actor)},select:{id:true,itemId:true,branchId:true}});if(!r)reject(404);
   const where={objectType:'Item',objectId:r.itemId,action:{startsWith:'RESERVATION_'},changes:{path:['reservation','id'],equals:id}};

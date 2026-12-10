@@ -18,7 +18,7 @@ const productSelect = {
   media,
 };
 const itemSelect = {
-  sku: true, condition: true, metal: true, color: true, fineness: true,
+  id: true, sku: true, condition: true, metal: true, color: true, fineness: true,
   weightGrams: true, sizeValue: true, sizeUnit: true, conditionDescription: true,
   defects: true, completeness: true, priceKopecks: true,
   branch: { select: branchSelect },
@@ -60,7 +60,7 @@ function project(product, item) {
     slug: product.slug, name: product.name, description: product.description, manufacturer: product.manufacturer,
     category: product.category.slug, categoryName: product.category.name,
     collections: product.collections.map(({ collection }) => collection.slug),
-    sku: item.sku, item: item.sku, metal: item.metal, color: item.color, fineness: item.fineness,
+    ...(item.id&&{itemId:item.id}), sku: item.sku, item: item.sku, metal: item.metal, color: item.color, fineness: item.fineness,
     size: item.sizeValue?.toString() ?? null, sizeUnit: item.sizeUnit,
     weight: item.weightGrams == null ? null : Number(item.weightGrams),
     stones: stoneKinds.join(', ') || 'Без вставок', stoneKinds,

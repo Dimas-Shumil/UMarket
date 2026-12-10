@@ -112,6 +112,7 @@ export function changeCatalog(db,session,kind,action,id,input,requestId) {
       if(before.isSystem) conflict('Статус системной записи защищён.');
       const commands={PUBLISHED:'publish',UNPUBLISHED:'unpublish',ARCHIVED:'archive',RESTORED:'restore'};
       const status=nextStatus(before.status,commands[action]);
+      if(kind==='product'&&status==='ARCHIVED'&&await tx.fittingRequest.count({where:{item:{productId:id},status:{notIn:['COMPLETED','CANCELLED']}}}))conflict('Карточка участвует в действующей примерке.');
       if(kind==='product'&&status==='ARCHIVED'&&await tx.orderItem.count({where:{productId:id,order:{status:{notIn:['COMPLETED','CANCELLED']}}}}))conflict('Карточка участвует в действующем заказе.');
       if(kind==='product'&&status==='PUBLISHED'&&before.category.status!=='PUBLISHED') conflict('Сначала опубликуйте категорию.');
       if(kind==='category'&&status!=='PUBLISHED'&&await tx.product.count({where:{categoryId:id,status:'PUBLISHED'}})) conflict('Сначала перенесите или снимите с публикации связанные изделия.');

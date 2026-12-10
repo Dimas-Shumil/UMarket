@@ -1,3 +1,5 @@
+import {attachFittings} from './fittings.routes.js';
+import {attachConsultations} from './consultation.routes.js';
 import { attachCheckout } from './checkout.routes.js';
 import { attachOrders } from './orders.routes.js';
 import { directoryHandler } from './branches.routes.js';
@@ -26,7 +28,7 @@ export function authRouter(db, security, env) {
   const save = (res, issued) => res.cookie(name, issued.token, { ...cookie, maxAge: issued.session.userId ? 30 * day : day });
   const csrf = session => security.digest('csrf', session.tokenDigest);
   const requireUser = req => { if (!req.session?.userId) reject(401); };
-  api.use(['/auth','/shopping','/account/profile','/checkout','/orders'], async (req, res, next) => {
+  api.use(['/auth','/shopping','/account/profile','/checkout','/orders','/fittings','/consultations'], async (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     const entry = (req.get('cookie') || '').split(';').map(v => v.trim()).find(v => v.startsWith(name + '='));
     req.session = await readSession(db, security, entry?.slice(name.length + 1));
@@ -97,5 +99,7 @@ export function authRouter(db, security, env) {
   attachShopping(api, db, csrf);
   attachCheckout(api,db,security,env);
   attachOrders(api,db,security,env);
+  attachFittings(api,db,security,env);
+  attachConsultations(api,db,security,env);
   return api;
 }

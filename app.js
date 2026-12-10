@@ -73,6 +73,7 @@ export function createApp({ env, probe, logger = createLogger(env), rateLimitOpt
   app.get('/contacts', (_req, res) => res.sendFile(local('./public/contacts.html')));
   app.get('/delivery', (_req, res) => res.sendFile(local('./public/delivery.html')));
   app.get('/guarantees-returns', (_req, res) => res.sendFile(local('./public/guarantees-returns.html')));
+  app.get('/fitting/:id', (_req,res)=>res.set('Cache-Control','no-store').sendFile(local('./public/fitting.html')));
   app.get('/fitting', (_req, res) => res.sendFile(local('./public/fitting.html')));
   app.get('/installments', (_req, res) => res.sendFile(local('./public/installments.html')));
   app.get('/exchange', (_req, res) => res.sendFile(local('./public/exchange.html')));

@@ -6,7 +6,7 @@ import { canReleaseReservation } from './reservation-policy.js';
 import { lockedSettings } from './trade-settings.service.js';
 import { calculateSale, discountLimit, saleBase } from './sales-policy.js';
 export const json = value => JSON.parse(JSON.stringify(value, (_k,v)=>typeof v==='bigint'?v.toString():v));
-export async function sellInTransaction(tx, actor, input, requestId, security) {
+export async function sellInTransaction(tx, actor, input, requestId, security, fittingId=null) {
   await scopedItem(tx, actor, input.itemId, true);
   const { confirmationCode, operationId, ...normalized } = input;
   const fingerprint = {action:'SALE', ...normalized, ...(confirmationCode && {proof:security.digest('sale-proof-v1',confirmationCode)})};
@@ -14,6 +14,7 @@ export async function sellInTransaction(tx, actor, input, requestId, security) {
     const item=await tx.item.findUniqueOrThrow({where:{id:input.itemId},include:{branch:true,product:true,stones:true,transfers:transferSelection,reservations:{where:{status:'ACTIVE'}}}});
     if(item.transfers.length||item.status!=='AT_BRANCH'||!item.branch?.active||item.product.status==='ARCHIVED'||item.priceKopecks===null||item.priceKopecks<=0n||item.currency!=='RUB') return denied('Экземпляр недоступен для продажи.');
     const reservation=item.reservations[0];
+    if(reservation?.origin==='FITTING'&&(!fittingId||!await tx.fittingRequest.findFirst({where:{id:fittingId,reservationId:reservation.id,status:'IN_PROGRESS'}})))return denied('Резерв управляется примеркой.');
     if(reservation?.origin==='ORDER')return denied('Резерв управляется заказом.');
     const settings=await lockedSettings(tx,'sales');
     const time=await now(tx);

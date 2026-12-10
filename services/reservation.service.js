@@ -95,7 +95,8 @@ export async function verifyReservationCode(tx, row, code, security, time) {
 }
 
 export async function releaseLocked(tx, reservation, status, actorId, requestId, orderContext=false) {
-  if(reservation.origin==='ORDER'&&!orderContext)return denied('Резерв управляется заказом.');
+  if(reservation.origin==='FITTING'&&orderContext!=='FITTING')return denied('Резерв управляется примеркой.');
+  if(reservation.origin==='ORDER'&&orderContext!==true)return denied('Резерв управляется заказом.');
   if (reservation.status !== 'ACTIVE') return status === 'CANCELLED' && reservation.status === 'COMPLETED' ? denied('Резерв завершён продажей.') : ok(dto(reservation));
   if (!canReleaseReservation(reservation.paymentState)) return denied('Освобождение заблокировано: статус оплаты небезопасен.');
   if(status==='EXPIRED' && await tx.transfer.findFirst({where:{itemId:reservation.itemId,...openTransfer},select:{id:true}})) return ok(dto(reservation));
@@ -156,6 +157,7 @@ export async function expireDueReservations(db, limit = 100, security) {
   for (const { id } of rows) await expireReservation(db, id);
   const {expireDueOrders}=await import('./order.service.js');
   await expireDueOrders(db,limit,security);
+  const {expireDueFittings}=await import('./fitting.service.js');await expireDueFittings(db,limit,security);
 }
 export function startReservationExpiry(db, logger, security) {
   let running;
@@ -177,7 +179,7 @@ export const editReservation = (db, session, input, requestId, security, action)
   const fingerprint = action === 'IDENTIFY' ? {identity:identityDigest(security,input), reservedPriceKopecks:input.reservedPriceKopecks, reason:input.reason} : {hours:input.hours,reason:input.reason};
   const outcome = await operation(tx,actor,input.operationId,{action,reservationId:input.reservationId,...fingerprint},async()=>{
     const row=await tx.reservation.findUniqueOrThrow({where:{id:input.reservationId}}), time=await now(tx);
-    if (row.origin==='ORDER') return denied('Резерв управляется заказом.');
+    if (row.origin!=='EMPLOYEE') return denied('Резерв управляется заказом.');
     if (row.status!=='ACTIVE' || row.expiresAt<=time || !canReleaseReservation(row.paymentState)) return denied('Резерв недоступен для изменения.');
     if(await tx.transfer.findFirst({where:{itemId:row.itemId,...openTransfer},select:{id:true}}))return denied('Срок и данные резерва заблокированы перемещением.');
     let data;
@@ -206,7 +208,7 @@ export const recoverReservationCode=(db,session,id,requestId,security)=>inventor
   const ref=await tx.reservation.findFirst({where:{id,...itemScope(actor)},select:{itemId:true}});if(!ref)reject(404);
   await scopedItem(tx,actor,ref.itemId,true);
   const row=await tx.reservation.findUniqueOrThrow({where:{id}}), time=await now(tx);
-  if(row.origin==='ORDER'||await codeIssuer(tx,row)!==actor.id)reject(403);
+  if(row.origin!=='EMPLOYEE'||await codeIssuer(tx,row)!==actor.id)reject(403);
   const code=reservationCode(security,id);
   if(row.status!=='ACTIVE'||row.expiresAt<=time||!row.codeDigest||!equal(row.codeDigest,codeDigest(security,id,code)))return denied('Код недоступен.');
   await tx.auditEvent.create({data:{objectType:'Item',objectId:row.itemId,branchId:row.branchId,actorId:actor.id,requestId,action:'RESERVATION_CODE_RECOVERED',changes:{reservation:dto(row)}}});

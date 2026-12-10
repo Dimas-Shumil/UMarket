@@ -1,3 +1,7 @@
+import {assignmentOptions} from '../services/request-admin-policy.js';
+import {uuid as requestUuid,parse as parseRequest} from './admin-reservations.routes.js';
+import {attachAdminFittings} from './admin-fittings.routes.js';
+import {attachAdminConsultations} from './admin-consultations.routes.js';
 import { attachAdminOrders } from './admin-orders.routes.js';
 import { attachTransfers } from './admin-transfers.routes.js';
 import { attachSales } from './admin-sales.routes.js';
@@ -29,6 +33,8 @@ const sections = [
   { path: '/products', page: 'products', label: 'Изделия', ownerOnly: true },
   { path: '/inventory', page: 'inventory', label: 'Товарный учёт' },
   { path: '/orders', page: 'orders', label: 'Заказы' },
+  { path: '/fittings', page: 'fittings', label: 'Примерки' },
+  { path: '/consultations', page: 'consultations', label: 'Консультации' },
   { path: '/reservations', page: 'reservations', label: 'Резервы' },
   { path: '/transfers', page: 'transfers', label: 'Перемещения' },
   { path: '/sales', page: 'sales', label: 'Продажи' },
@@ -76,6 +82,9 @@ export function adminRoutes(db, security, env) {
   attachSales(api, db, guard, security);
   attachAdminOrders(api,db,guard,security,env);
   attachTradeSettings(api, db, guard);
+  api.get('/request-assignees',guard.requireEmployee,async(req,res)=>res.json(await assignmentOptions(db,req.employee,parseRequest(requestUuid,req.query.branchId))));
+  attachAdminFittings(api,db,guard,security,env);
+  attachAdminConsultations(api,db,guard,security);
   const sectionPage = ({ path, page, ownerOnly }) => async (req, res) => {
     const employee = await guard.employee(req);
     if (!employee) { guard.clear(res); return res.redirect('/admin/login'); }

@@ -24,9 +24,9 @@ export const canCommand = (row,command) => {
   return ['issue','reschedule'].includes(command);
 };
 export const transferDto = row => JSON.parse(JSON.stringify(row, (_k,v)=>typeof v==='bigint'?v.toString():v));
-export async function auditTransfer(tx,row,actorId,requestId,action,previous=null,reason=null,reservationBefore=null){
+export async function auditTransfer(tx,row,actorId,requestId,action,previous=null,reason=null,reservationBefore=null, cancellationContext=null){
   const r= row.reservationId ? await tx.reservation.findUnique({where:{id:row.reservationId},select:{id:true,itemId:true,branchId:true,status:true,purpose:true,paymentState:true,expiresAt:true,createdAt:true,releasedAt:true,reservedPriceKopecks:true,extensionCount:true}}):null;
-  const changes=transferDto({transfer:row,previous,reason});
+  const changes=transferDto({transfer:row,previous,reason,...(cancellationContext?{cancellationContext}:{})});
   await tx.auditEvent.create({data:{objectType:'Transfer',objectId:row.id,branchId:row.sourceBranchId,actorId,requestId,action,changes}});
   await tx.auditEvent.create({data:{objectType:'Item',objectId:row.itemId,branchId:row.status==='RECEIVED'?row.destinationBranchId:row.sourceBranchId,actorId,requestId,action,changes}});
   if(r&&reservationBefore&&(+r.expiresAt!==+reservationBefore.expiresAt||r.branchId!==reservationBefore.branchId))await tx.auditEvent.create({data:{objectType:'Item',objectId:row.itemId,branchId:r.branchId,actorId,requestId,action:'RESERVATION_TRANSFER_UPDATED',changes:transferDto({reservation:r,previous:{expiresAt:reservationBefore.expiresAt,branchId:reservationBefore.branchId},transferId:row.id})}});

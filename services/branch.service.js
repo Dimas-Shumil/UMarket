@@ -43,7 +43,7 @@ async function detail(tx, employee, id) {
   const owner = employee.role === 'OWNER';
   const record = await tx.branch.findFirst({ where: { id, ...(!owner && accessibleBranches(employee)) },
     select: { ...adminFields, ...(owner && { createdAt:true, updatedAt:true, version:true, usage:true,
-      _count:{ select:{ media:true, auditEvents:true, pickupOrders:true, orderItems:true } },
+      _count:{ select:{ media:true, auditEvents:true, pickupOrders:true, orderItems:true, sourceFittings:true, destinationFittings:true, preferredConsultations:true, assignedConsultations:true } },
       assignments:{ select:{ employee:{ select:{ id:true, firstName:true, lastName:true, role:true, user:{ select:{email:true} } } } } } }) } });
   if (!record) reject(404);
   if (!owner) return format(record);
@@ -53,7 +53,7 @@ async function detail(tx, employee, id) {
   const pendingTransfers=await tx.transfer.count({where:{status:{in:['REQUESTED','READY','IN_TRANSIT','RETURNING']},OR:[{sourceBranchId:id},{destinationBranchId:id}]}});
   const pendingStock = openStatuses.reduce((sum, status) => sum + (stock[status] || 0), 0);
   return { ...format(base), stock, pendingStock, pendingTransfers, employees:assignments.map(a => a.employee),
-    hasHistory:Boolean(usage || pendingTransfers || _count.media || _count.auditEvents || _count.pickupOrders || _count.orderItems || counts.length || assignments.length) };
+    hasHistory:Boolean(usage || pendingTransfers || _count.media || _count.auditEvents || _count.pickupOrders || _count.orderItems || _count.sourceFittings || _count.destinationFittings || _count.preferredConsultations || _count.assignedConsultations || counts.length || assignments.length) };
 }
 export const branchDetail = (db, employee, id) => db.$transaction(tx => detail(tx, employee, id), { isolationLevel:'RepeatableRead' });
 
@@ -102,10 +102,12 @@ export function changeBranch(db, session, action, id, input, requestId) {
         changes[field] = { before:previous, after:value };
       }
       if (!Object.keys(changed).length) return before;
+      if(changed.services&&!changed.services.includes('FITTING')&&await tx.fittingRequest.count({where:{destinationBranchId:id,status:{notIn:['COMPLETED','CANCELLED']}}}))throw new BranchConflict('Филиал обслуживает действующие примерки.');
       data = writeData(changed, true);
     } else {
       const active = action === 'ACTIVATED';
       if (before.active === active) throw new BranchConflict('Филиал уже в выбранном состоянии.');
+      if(!active&&(await tx.fittingRequest.count({where:{status:{notIn:['COMPLETED','CANCELLED']},OR:[{sourceBranchId:id},{destinationBranchId:id}]}})||await tx.consultationRequest.count({where:{assignedBranchId:id,status:{notIn:['COMPLETED','CANCELLED']}}})))throw new BranchConflict('Филиал обслуживает действующие заявки.');
       if(!active && await tx.order.count({where:{status:{notIn:['COMPLETED','CANCELLED']},OR:[{pickupBranchId:id},{items:{some:{sourceBranchId:id}}}]}}))throw new BranchConflict('Филиал участвует в действующих заказах.');
       if(!active && before.pendingTransfers)throw new BranchConflict('Филиал участвует в незавершённых перемещениях.');
       if (!active && before.pendingStock) throw new BranchConflict('Остались незавершённые экземпляры: ' + before.pendingStock + '. Проверьте остатки в карточке.');

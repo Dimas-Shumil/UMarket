@@ -66,9 +66,9 @@ function render(product,branches,demo){
   if(product.condition==='used') info.append(el('p','product-used','Бывшее в употреблении'));
   const actions=el('div','product-actions');
   const buy=actionButton('В корзину',false); bindCart(buy,product);
-  const fitting=actionButton('Записаться на примерку',true,'/fitting?product='+encodeURIComponent(product.slug));
+  const fitting=actionButton('Записаться на примерку',true,demo?'/fitting?product='+encodeURIComponent(product.slug):'/fitting?item='+encodeURIComponent(product.itemId??''));
   actions.append(buy);
-  if (demo) actions.append(fitting);
+  if (demo || product.itemId) actions.append(fitting);
   const favorite=el('button','product-favorite','В избранное');
   favorite.type='button'; bindFavorite(favorite,product,true);
   actions.append(favorite);

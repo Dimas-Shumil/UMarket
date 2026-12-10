@@ -1,3 +1,4 @@
+import {initConsultations} from './consultation.js';
 import {initShoppingUI} from './shopping-ui.js';
 import { initHero } from './hero.js';
 
@@ -127,17 +128,7 @@ selection.addEventListener('submit', (event) => {
   location.assign('/catalog?' + params);
 });
 
-const consultation = document.querySelector('[data-demo-form="consultation"]');
-consultation.addEventListener('submit', (event) => {
-  event.preventDefault();
-  const status = consultation.querySelector('[role="status"]');
-  status.textContent = 'Поля заполнены. Отправка станет доступна после подключения сервиса консультаций.';
-  status.hidden = false;
-});
-consultation.closest('dialog').addEventListener('close', () => {
-  consultation.reset();
-  consultation.querySelector('[role="status"]').hidden = true;
-});
+initConsultations();
 
 function initGallery(gallery) {
   const track = gallery.querySelector('[data-gallery-track]');

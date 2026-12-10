@@ -1,3 +1,4 @@
+import {initServerFitting} from './fitting-api.js';
 import { demoCatalog } from './catalog-mode.js';
 import {fetchCatalog,make} from './shopping-ui.js';
 import {branches} from './branch-data.js';
@@ -10,10 +11,10 @@ export async function initFitting(){
   const host=document.querySelector('[data-fitting-form]'); if(!host)return;
   const status=document.querySelector('[data-fitting-status]');
   if (!demoCatalog) {
-    status.textContent = 'Онлайн-запись на примерку пока недоступна.';
-    return;
+    return initServerFitting(host,status);
   }
   try {
+    const demoNote=host.parentElement.querySelector('.info-notice');if(demoNote)demoNote.textContent='Демонстрация: не вводите реальные данные. Заявка не отправляется.';
     const data=await fetchCatalog();
     if(data.demo!==true||data.ready!==true||!data.products.length){status.textContent='Демонстрационная запись сейчас недоступна.';return;}
     const query=new URLSearchParams(location.search), form=make('form','info-form');form.autocomplete='off';

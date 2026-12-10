@@ -1,7 +1,7 @@
 import { inventoryTransaction } from './admin-staff.service.js';
 import { reject } from './auth.service.js';
 const config = {
-  reservations: { model: 'reservationSettings', table: 'ReservationSettings', fields: ['purchaseHours','fittingHours','pickupHours','transferArrivalHours','confirmationMinutes','maxPendingHours','deferredOrderHours','paidPickupDays'] },
+  reservations: { model: 'reservationSettings', table: 'ReservationSettings', fields: ['purchaseHours','fittingHours','pickupHours','transferArrivalHours','confirmationMinutes','maxPendingHours','deferredOrderHours','paidPickupDays','fittingMaxActive','fittingHorizonDays','fittingLateMinutes','fittingVisitMinutes','fittingExtensionHours'] },
   delivery: { model: 'deliverySettings', table: 'DeliverySettings', fields: ['carriers','quoteValidHours','preparationMinDays','preparationMaxDays'] },
   sales: { model: 'salesSettings', table: 'SalesSettings', fields: ['staffDiscountLimitBps','managerDiscountLimitBps'] }
 };
