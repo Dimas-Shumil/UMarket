@@ -80,7 +80,7 @@ export function changeCatalog(db,session,kind,action,id,input,requestId) {
         await tx.productMedia.deleteMany({where:{productId:id}});
         await tx.productCollection.deleteMany({where:{productId:id}});
         // Static assets and assets still referenced by any other entity are never removed.
-        const queued=await tx.asset.updateMany({where:{storageKind:'UPLOAD',OR:[{id:{in:assetIds},state:'READY'},{uploadScope:'product:'+id,state:'STAGED'}],productMediaLinks:{none:{}},itemMediaLinks:{none:{}},branchMediaLinks:{none:{}},itemDocumentLinks:{none:{}}},data:{state:'DELETING',access:'PRIVATE',expiresAt:new Date()}});
+        const queued=await tx.asset.updateMany({where:{storageKind:'UPLOAD',OR:[{id:{in:assetIds},state:'READY'},{uploadScope:'product:'+id,state:'STAGED'}],orderMedia:{none:{}},fittingMedia:{none:{}},saleMedia:{none:{}},orderDocuments:{none:{}},saleDocuments:{none:{}},productMediaLinks:{none:{}},itemMediaLinks:{none:{}},branchMediaLinks:{none:{}},itemDocumentLinks:{none:{}}},data:{state:'DELETING',access:'PRIVATE',expiresAt:new Date()}});
         const result=await model.deleteMany({where:{id,version:input.version}});
         if(result.count!==1) conflict('Карточка изменена. Обновите данные.');
         await log(id,{before:{...snapshot(kind,before),slug:before.slug,status:before.status,version:before.version},assetIds,queuedAssets:queued.count});

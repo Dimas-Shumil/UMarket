@@ -8,7 +8,7 @@ export { smtpSettings };
 export async function deliverOne(db, security, send, env, from) {
   const [job] = await db.$queryRaw`UPDATE "OutboxMessage" SET status='PROCESSING', attempts=attempts+1,
     "lockedUntil"=now()+interval '2 minutes' WHERE id=(SELECT id FROM "OutboxMessage"
-    WHERE (kind='AUTH_EMAIL' OR (${process.env.FITTING_EMAIL_ENABLED==='1'}::boolean AND kind='FITTING_EVENT') OR (${process.env.CONSULTATION_EMAIL_ENABLED==='1'}::boolean AND kind='CONSULTATION_EVENT') OR (${process.env.ORDER_EMAIL_ENABLED==='1'}::boolean AND kind IN ('ORDER_CREATED','ORDER_CONFIRMED','ORDER_READY_FOR_PICKUP','ORDER_CANCELLED','ORDER_LOGISTICS_PLANNED','ORDER_TRANSFER_STARTED','ORDER_ASSEMBLED','ORDER_ASSEMBLED_STAFF','ORDER_DELIVERY_QUOTE','ORDER_DELIVERY_DECIDED','ORDER_LOGISTICS_ISSUE','ORDER_CANCELLATION_REQUESTED'))) AND ((status='PENDING' AND "nextAttemptAt"<=now()) OR
+    WHERE (kind IN ('AUTH_EMAIL','ORDER_ACCOUNT_CLAIM') OR (${process.env.FITTING_EMAIL_ENABLED==='1'}::boolean AND kind='FITTING_EVENT') OR (${process.env.CONSULTATION_EMAIL_ENABLED==='1'}::boolean AND kind='CONSULTATION_EVENT') OR (${process.env.ORDER_EMAIL_ENABLED==='1'}::boolean AND kind IN ('ORDER_CREATED','ORDER_CONFIRMED','ORDER_READY_FOR_PICKUP','ORDER_CANCELLED','ORDER_LOGISTICS_PLANNED','ORDER_TRANSFER_STARTED','ORDER_ASSEMBLED','ORDER_ASSEMBLED_STAFF','ORDER_DELIVERY_QUOTE','ORDER_DELIVERY_DECIDED','ORDER_LOGISTICS_ISSUE','ORDER_CANCELLATION_REQUESTED'))) AND ((status='PENDING' AND "nextAttemptAt"<=now()) OR
     (status='PROCESSING' AND "lockedUntil"<now())) ORDER BY "nextAttemptAt" LIMIT 1 FOR UPDATE SKIP LOCKED)
     RETURNING *`;
   if (!job) return;
@@ -20,7 +20,11 @@ export async function deliverOne(db, security, send, env, from) {
   }
   try {
     const { address, secret, subject, text, logisticsContext, requestContext } = security.open(job.payload);
-    if(['FITTING_EVENT','CONSULTATION_EVENT'].includes(job.kind)){
+    if(job.kind==='ORDER_ACCOUNT_CLAIM'){
+      const claim=await db.orderClaimChallenge.findUnique({where:{id:job.operationId},include:{customer:{include:{user:true}},order:{include:{accountLink:true}}}});
+      if(!claim||claim.consumedAt||+claim.expiresAt<=Date.now()||claim.attempts>=5||claim.order.accountLink||claim.customer.user.email!==address){await db.outboxMessage.updateMany({where,data:{status:'FAILED',lockedUntil:null,payload:{},lastErrorCode:'OBSOLETE'}});return;}
+      await send({from,to:address,subject:'Подтверждение привязки заказа',text:'Заказ '+claim.order.number+'. Код подтверждения (15 минут): '+secret});
+    }else if(['FITTING_EVENT','CONSULTATION_EVENT'].includes(job.kind)){
       if(!await requestMailCurrent(db,job,address,requestContext)){await db.outboxMessage.updateMany({where,data:{status:'FAILED',lockedUntil:null,payload:{},lastErrorCode:'OBSOLETE'}});return;}
       await send({from,to:address,subject,text});
     }else if(job.kind!=='AUTH_EMAIL'){

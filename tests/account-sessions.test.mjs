@@ -88,6 +88,16 @@ test('05.3: HTTP auth, mail, concurrent consumption, session ownership and branc
   assert.equal((await request(target,foreign,null,'DELETE')).status,404);
   assert.equal((await request(target,first,null,'DELETE')).status,204);
   assert.equal((await request('sessions',second)).status,401);
+  const addr={recipient:'Покупатель',label:'Дом',region:'Хакасия',city:'Абакан',postal:'655000',street:'Тестовая',house:'1'};
+  const accountCall=(path,client=first,body,method=body?'POST':'GET')=>fetch(base.replace('/auth/','/account/')+path,{method,headers:{origin:env.APP_URL,cookie:client.cookie,'x-csrf-token':client.csrf,'content-type':'application/json'},body:body?JSON.stringify(body):undefined});
+  assert.equal((await accountCall('overview',buyer)).status,401);
+  const created=await Promise.all([accountCall('addresses',first,addr),accountCall('addresses',first,{...addr,label:'Работа'})]);assert.deepEqual(created.map(r=>r.status),[200,200]);
+  const rows=await(await accountCall('addresses')).json();assert.equal(rows.length,2);assert.equal(rows.filter(r=>r.isDefault).length,1);
+  assert.equal((await accountCall('addresses/'+rows[0].id,foreign,null,'DELETE')).status,404);
+  assert.equal((await accountCall('addresses/'+rows[0].id,first,null,'DELETE')).status,204);
+  assert.equal((await(await accountCall('addresses')).json())[0].isDefault,true);
+  assert.deepEqual((await(await accountCall('overview')).json()).counts,{orders:0,fittings:0,collection:0,favorites:0});
+
   const known=await request('forgot-password',first,{email}),unknown=await request('forgot-password',first,{email:'missing@example.test'});
   assert.equal(known.status,unknown.status);assert.equal(await known.text(),await unknown.text());
   await send(); const fragment=new URLSearchParams(new URL(mail.at(-1).text.split(' ').at(-1)).hash.slice(1));
@@ -96,6 +106,13 @@ test('05.3: HTTP auth, mail, concurrent consumption, session ownership and branc
   assert.equal((await reset()).status,400);
   assert.equal((await request('sessions',first)).status,401);
   assert.equal((await request('login',await context(),{email,password})).status,401);
+  const changedLogin=await request('login',await context(),{email,password:'Обновлённый пароль 123'});assert.equal(changedLogin.status,204);const changed=await context(changedLogin.headers.getSetCookie()[0].split(';')[0]);
+  const otherLogin=await request('login',await context(),{email,password:'Обновлённый пароль 123'});const changedOther=await context(otherLogin.headers.getSetCookie()[0].split(';')[0]);
+  assert.equal((await request('sessions/revoke-others',changed,{})).status,204);assert.equal((await request('sessions',changedOther)).status,401);
+  assert.equal((await request('change-password',changed,{currentPassword:'неверный пароль',password:'Следующий пароль 123'})).status,401);
+  const passwordResponse=await request('change-password',changed,{currentPassword:'Обновлённый пароль 123',password:'Следующий пароль 123'});assert.equal(passwordResponse.status,204);
+  const rotated=await context(passwordResponse.headers.getSetCookie()[0].split(';')[0]);assert.notEqual(rotated.cookie,changed.cookie);assert.equal((await request('sessions',changed)).status,401);assert.equal((await request('sessions',rotated)).status,200);
+
   const user=await db.user.findUnique({where:{emailKey:foreignEmail}});
   const branches=await db.branch.findMany({take:2});
   const employee=await db.employee.create({data:{userId:user.id,role:'STAFF',assignments:{create:{branchId:branches[0].id}}}});

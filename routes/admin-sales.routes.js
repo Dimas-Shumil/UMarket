@@ -1,3 +1,4 @@
+import {issueSaleClaim} from '../services/account-claim.service.js';
 import { z } from 'zod';
 import { createSale } from '../services/offline-sale.service.js';
 import { listSales, saleDetail } from '../services/trade-read.service.js';
@@ -12,5 +13,6 @@ const query=z.strictObject({...filters,from:date.optional(),to:date.optional()})
 export function attachSales(api,db,guard,security){
   api.get('/sales',guard.requireEmployee,async(req,res)=>res.json(await listSales(db,req.employee,parse(query,req.query))));
   api.get('/sales/:id',guard.requireEmployee,async(req,res)=>res.json(await saleDetail(db,req.employee,parse(uuid,req.params.id))));
+  api.post('/sales/:id/claim',guard.requireEmployee,guard.requireCsrf,async(req,res)=>{const body=parse(z.strictObject({reason:z.string().trim().max(300).optional()}),req.body);res.set('Cache-Control','no-store').json(await issueSaleClaim(db,req.adminSession,parse(uuid,req.params.id),body.reason,security));});
   api.post('/sales',guard.requireEmployee,guard.requireCsrf,async(req,res)=>await respond(res,()=>createSale(db,req.adminSession,parse(saleInput,req.body),req.id,security)));
 }

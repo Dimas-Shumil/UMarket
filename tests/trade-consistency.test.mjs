@@ -14,6 +14,8 @@ import { adminRoutes } from '../routes/admin.routes.js';
 import { authRouter } from '../routes/auth.routes.js';
 import { issueSession } from '../services/account-session.service.js';
 import { createCatalog } from '../services/catalog.service.js';
+import {claimSale} from '../services/account-claim.service.js';
+import {accountPurchase,purchaseDto} from '../services/account.service.js';
 import { sellInTransaction } from '../services/offline-sale.service.js';
 import { reserveInTransaction, cancelInTransaction, expireReservation, expireDueReservations } from '../services/reservation.service.js';
 
@@ -261,6 +263,13 @@ test('07.1: populated migration, competing connections, receipts, payment guard 
   assert.equal(await db.offlineSale.count({where:{itemId:b}}),1);
   assert.equal((await cart()).cart.find(r=>r.key==='RES-B').reason,'Продано');
   assert.equal((await call(sales+'/'+sale.id,'GET',undefined,other)).status,404);
+  assert.equal((await call(sales+'/'+sale.id+'/claim','POST',{},other)).status,404);
+  const claim=await json(call(sales+'/'+sale.id+'/claim','POST',{},staff));assert.match(claim.code,/^[A-Z2-9]{5}(?:-[A-Z2-9]{5}){3}$/);
+  const accountForSale=async()=>{const email=randomUUID()+'@reserve.test';const user=await db.user.create({data:{email,emailKey:email,status:'ACTIVE',emailVerifiedAt:new Date(),passwordHash:'test',profile:{create:{}}},include:{profile:true}});return {user,...await issueSession(db,crypt,user.id)};};
+  const buyersForSale=await Promise.all([accountForSale(),accountForSale()]);const links=await Promise.allSettled(buyersForSale.map(x=>claimSale(db,x.session,claim.code,crypt)));assert.equal(links.filter(x=>x.status==='fulfilled').length,1);const winnerIndex=links.findIndex(x=>x.status==='fulfilled');
+  const winningCustomer=buyersForSale[winnerIndex].user.profile.id;const owned=purchaseDto(await accountPurchase(db,winningCustomer,sale.id));assert.equal(owned.source.type,'OFFLINE');assert.equal(owned.priceKopecks,'17100');
+  await assert.rejects(accountPurchase(db,buyersForSale[1-winnerIndex].user.profile.id,sale.id),e=>e.status===404);await assert.rejects(claimSale(db,buyersForSale[winnerIndex].session,claim.code,crypt),e=>e.status===404);
+
   const receipts=await db.reservationOperation.findMany();assert.ok(!JSON.stringify(receipts).includes(staffHold.confirmationCode));
   await assert.rejects(sql.query('UPDATE "Item" SET status=\'AT_BRANCH\' WHERE id=$1',[b]),{code:'23514'});
   await assert.rejects(sql.query('DELETE FROM "OfflineSale" WHERE id=$1',[sale.id]),{code:'23514'});

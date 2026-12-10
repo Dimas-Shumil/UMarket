@@ -1,3 +1,5 @@
+import { orderOwnerWhere } from './account-policy.js';
+import { freezeDocuments,documentRefs,consumerSnapshot } from './account-history.service.js';
 import { randomUUID } from 'node:crypto';
 import { equal } from '../config/auth.js';
 import { reject, consentCode } from './auth.service.js';
@@ -12,21 +14,21 @@ import { logisticsInclude,requestLogisticsCancellation,loadLogisticsOrder,bumpLo
 import { logisticsView,quoteIsCurrent } from './order-logistics-policy.js';
 import { lockedSession } from './shopping.service.js';
 const transaction=(db,fn)=>db.$transaction(fn,{isolationLevel:'ReadCommitted',timeout:20000,maxWait:10000});
-const include={addressRevisions:{orderBy:{version:'desc'},take:1},logistics:{include:logisticsInclude},issues:true,items:{orderBy:{itemId:'asc'},include:{item:{select:{branchId:true,status:true}},media:{include:{asset:true}},reservation:true,adjustments:{orderBy:{orderVersion:'desc'},take:1}}},pickupBranch:{select:{name:true,address:true,publicSlug:true}}};
+export const buyerOrderInclude={accountLink:true,addressRevisions:{orderBy:{version:'desc'},take:1},logistics:{include:logisticsInclude},issues:true,items:{orderBy:{itemId:'asc'},include:{item:{select:{branchId:true,status:true}},media:{include:{asset:true}},reservation:true,adjustments:{orderBy:{orderVersion:'desc'},take:1}}},pickupBranch:{select:{name:true,address:true,publicSlug:true}}};
 const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])])):value;
 const fingerprint=(security,action,input)=>security.digest('order-operation-v1',JSON.stringify([action,canonical({...input,...(input.lineIds&&{lineIds:[...input.lineIds].sort()})})]));
 const lockOperation=(tx,id)=>tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${id},801))`;
-const load=(tx,id)=>tx.order.findUnique({where:{id},include});
-export function orderDto(row,security){return jsonSafe({logistics:logisticsView(row),id:row.id,number:row.number,status:row.status,fulfillmentMethod:row.fulfillmentMethod,requestedDeliveryMode:row.requestedDeliveryMode,deliveryAddress:row.addressRevisions?.[0]?.address??row.deliveryAddress,paymentMethod:row.paymentMethod,pickupBranch:row.pickupBranch,itemsTotalKopecks:row.agreedItemsKopecks??row.itemsTotalKopecks,originalItemsKopecks:row.itemsTotalKopecks,reserveUntil:row.reserveUntil,canCancel:!row.logistics?.cancellationRequestedAt&&!['CANCELLED','COMPLETED'].includes(row.status)&&row.items.every(l=>canReleaseReservation(l.reservation?.paymentState)),pickupCode:security&&row.status==='READY_FOR_PICKUP'?pickupCode(security,row.id):undefined,deliveryKopecks:row.deliveryKopecks,totalKopecks:row.fulfillmentMethod==='PICKUP'?(row.agreedItemsKopecks??row.totalKopecks):row.totalKopecks,currency:row.currency,confirmationDueAt:row.confirmationDueAt,createdAt:row.createdAt,cancelledAt:row.cancelledAt,cancelReason:row.cancelReason,version:row.version,items:row.items.map(l=>({id:l.id,priceKopecks:l.adjustments?.[0]?.newPriceKopecks??l.unitPriceKopecks,snapshot:l.snapshot,photos:l.media.map(m=>({url:`/api/orders/${row.id}/media/${m.assetId}/thumb.webp`,assetId:m.assetId})).filter(m=>m.url)}))});}
+export const load=(tx,id)=>tx.order.findUnique({where:{id},include:buyerOrderInclude});
+export function orderDto(row,security){return jsonSafe({logistics:logisticsView(row),claimableGuest:!!row.guestSessionId&&!row.accountLink,paymentState:row.status==='COMPLETED'&&['CASH','CARD_PICKUP'].includes(row.paymentMethod)?'PAID_ON_PICKUP':row.status==='CANCELLED'?'CANCELLED':'NOT_CONFIRMED',transfers:(row.logistics?.transfers??[]).map(t=>({id:t.id,status:t.status,expectedArrivalAt:t.expectedArrivalAt})),shipments:(row.logistics?.quotes?.[0]?.shipments??[]).filter(s=>quoteIsCurrent(row,row.logistics.quotes[0],new Date())||['SHIPPED','DELIVERED'].includes(s.status)).map(s=>({id:s.id,status:s.status,trackingNumber:s.trackingNumber,carrierName:s.carrierName,shippingMethod:s.shippingMethod,expectedDeliveryFrom:s.expectedDeliveryFrom,expectedDeliveryTo:s.expectedDeliveryTo,items:s.items.map(i=>i.orderItemId)})),id:row.id,number:row.number,status:row.status,fulfillmentMethod:row.fulfillmentMethod,requestedDeliveryMode:row.requestedDeliveryMode,deliveryAddress:row.addressRevisions?.[0]?.address??row.deliveryAddress,paymentMethod:row.paymentMethod,pickupBranch:row.pickupBranch,itemsTotalKopecks:row.agreedItemsKopecks??row.itemsTotalKopecks,originalItemsKopecks:row.itemsTotalKopecks,reserveUntil:row.reserveUntil,canCancel:!row.logistics?.cancellationRequestedAt&&!['CANCELLED','COMPLETED'].includes(row.status)&&row.items.every(l=>canReleaseReservation(l.reservation?.paymentState)),pickupCode:security&&row.status==='READY_FOR_PICKUP'?pickupCode(security,row.id):undefined,deliveryKopecks:row.deliveryKopecks,totalKopecks:row.fulfillmentMethod==='PICKUP'?(row.agreedItemsKopecks??row.totalKopecks):row.totalKopecks,currency:row.currency,confirmationDueAt:row.confirmationDueAt,createdAt:row.createdAt,cancelledAt:row.cancelledAt,cancelReason:row.cancelReason,version:row.version,items:row.items.map(l=>({id:l.id,priceKopecks:l.adjustments?.[0]?.newPriceKopecks??l.unitPriceKopecks,snapshot:consumerSnapshot(l.snapshot),photos:l.media.map(m=>({url:`/api/orders/${row.id}/media/${m.assetId}/thumb.webp`,assetId:m.assetId})).filter(m=>m.url)}))});}
 async function audit(tx,row,action,requestId){await tx.auditEvent.create({data:{objectType:'Order',objectId:row.id,action,requestId,changes:{status:row.status,version:row.version,reason:row.cancelReason??null}}});}
 export async function createOrder(db,session,input,security,requestId){return transaction(db,async tx=>{
   await catalogLock(tx);const identity=await buyerOwner(tx,session),key=ownerKey(security,identity);
   const {operationId,...payload}=input, hash=fingerprint(security,'CREATE',payload);
   await lockOperation(tx,operationId);
   const prior=await tx.orderOperation.findUnique({where:{id:operationId}});
-  if(prior){if(prior.ownerKey!==key||prior.action!=='CREATE'||!equal(prior.fingerprint,hash))orderConflict('Идентификатор операции уже использован.');return {row:await load(tx,prior.orderId),replay:true};}
+  if(prior){if(prior.ownerKey!==key||prior.action!=='CREATE'||!equal(prior.fingerprint,hash))orderConflict('Идентификатор операции уже использован.');const row=await load(tx,prior.orderId);await checkOrderAccess(tx,row,session,null,security);return {row,replay:true};}
   const time=await now(tx);
-  if(await tx.order.count({where:{...identity,status:{notIn:['CANCELLED','COMPLETED']}}})>=MAX_PENDING)reject(429);
+  if(await tx.order.count({where:{...(identity.customerId?orderOwnerWhere(identity.customerId):identity),status:{notIn:['CANCELLED','COMPLETED']}}})>=MAX_PENDING)reject(429);
   if(await tx.orderOperation.count({where:{ownerKey:key,action:'CREATE',createdAt:{gt:new Date(+time-15*60_000)}}})>=5)reject(429);
   const claims=readQuote(security,input.quote,equal);
   if(!claims||claims.owner!==key||claims.expiresAt<=+time)orderConflict('Расчёт устарел.');
@@ -38,7 +40,9 @@ export async function createOrder(db,session,input,security,requestId){return tr
   const order=await tx.order.create({data:{id,...identity,...(guest&&{guestAccessDigest:guestDigest(security,id,guestSecret(security,id)),guestAccessExpiresAt:new Date(+data.time+GUEST_MS)}),firstName:input.firstName,lastName:input.lastName||null,phone:input.phone,email:input.email,fulfillmentMethod:input.fulfillmentMethod,paymentMethod:input.paymentMethod,requestedDeliveryMode:input.deliveryMode??null,pickupBranchId:data.pickup?.id??null,...(input.deliveryAddress&&{deliveryAddress:input.deliveryAddress}),comment:input.comment||null,itemsTotalKopecks:data.total,deliveryKopecks:data.pickup?0n:null,totalKopecks:data.pickup?data.total:null,confirmationDueAt:data.due,createdAt:data.time,consentId:consent.id}});
   for(const r of data.rows){const item=r.item;
     const hold=await createLockedReservation(tx,{itemId:item.id,branchId:item.branchId,origin:'ORDER',phase:'PENDING_CONFIRMATION',purpose:orderPurpose(input.paymentMethod),createdAt:data.time,expiresAt:data.due,reservedPriceKopecks:item.priceKopecks,customerName:[input.firstName,input.lastName].filter(Boolean).join(' '),customerPhone:input.phone,policyVersion:data.settings.version},security,requestId);
-    const line=await tx.orderItem.create({data:{orderId:id,itemId:item.id,productId:item.productId,reservationId:hold.id,sourceBranchId:item.branchId,unitPriceKopecks:item.priceKopecks,snapshot:r.snapshot}});
+    const refs=documentRefs(await tx.itemDocument.findMany({where:{itemId:item.id},include:{asset:true},orderBy:[{position:'asc'},{id:'asc'}]}));
+    const line=await tx.orderItem.create({data:{orderId:id,itemId:item.id,productId:item.productId,reservationId:hold.id,sourceBranchId:item.branchId,unitPriceKopecks:item.priceKopecks,snapshot:{...r.snapshot,documentRefs:refs}}});
+    await freezeDocuments(tx,'orderItemDocument','orderItemId',line.id,refs);
     if(r.assets.length)await tx.orderItemMedia.createMany({data:r.assets.map(asset=>({orderItemId:line.id,assetId:asset.id,checksum:asset.checksum}))});
   }
   await audit(tx,order,'ORDER_CREATED',requestId);
@@ -47,17 +51,18 @@ export async function createOrder(db,session,input,security,requestId){return tr
   const removed=await tx.cartLine.deleteMany({where:{id:{in:data.rows.map(r=>r.line.id)}}});if(removed.count!==data.rows.length)orderConflict('Корзина изменилась.');
   return {row:await load(tx,id),replay:false};
 });}
-export async function recoverOrder(db,session,operationId,security){return transaction(db,async tx=>{const identity=await buyerOwner(tx,session),key=ownerKey(security,identity);await lockOperation(tx,operationId);const op=await tx.orderOperation.findUnique({where:{id:operationId}});if(!op||op.ownerKey!==key||op.action!=='CREATE')reject(404);return load(tx,op.orderId);});}
-export async function getOrder(db,id,session,secret,security){const row=await load(db,id);await checkOrderAccess(db,row,session,secret,security);return row;}
+export async function recoverOrder(db,session,operationId,security){return transaction(db,async tx=>{const identity=await buyerOwner(tx,session),key=ownerKey(security,identity);await lockOperation(tx,operationId);const op=await tx.orderOperation.findUnique({where:{id:operationId}});if(!op||op.ownerKey!==key||op.action!=='CREATE')reject(404);await tx.$queryRaw`SELECT id FROM "Order" WHERE id=${op.orderId}::uuid FOR SHARE`;const row=await load(tx,op.orderId);await checkOrderAccess(tx,row,session,null,security);return row;});}
+export async function getOrder(db,id,session,secret,security){return transaction(db,async tx=>{await tx.$queryRaw`SELECT id FROM "Order" WHERE id=${id}::uuid FOR SHARE`;const row=await load(tx,id);await checkOrderAccess(tx,row,session,secret,security);return row;});}
 async function cancelLocked(tx,id,{session,secret,security,operationId,requestId,expiry=false}){
   // All Item locks before Order; references are immutable in 08.1.
   const ref=await tx.order.findUnique({where:{id},include:{items:{orderBy:{itemId:'asc'},select:{itemId:true,reservationId:true}}}});
   if(!ref){if(expiry)return null;reject(404);}
   let key, hash;
-  if(!expiry){const fresh=await lockedSession(tx,session.id);await checkOrderAccess(tx,ref,fresh,secret,security);key=ownerKey(security,ref.customerId?{customerId:ref.customerId}:{guestSessionId:ref.guestSessionId});hash=fingerprint(security,'CANCEL',{id});await lockOperation(tx,operationId);const prior=await tx.orderOperation.findUnique({where:{id:operationId}});if(prior){if(prior.ownerKey!==key||prior.action!=='CANCEL'||prior.orderId!==id||!equal(prior.fingerprint,hash))orderConflict('Идентификатор операции уже использован.');return load(tx,id);}}
+  if(!expiry){const fresh=await lockedSession(tx,session.id);await checkOrderAccess(tx,ref,fresh,secret,security);key=ownerKey(security,ref.customerId?{customerId:ref.customerId}:{guestSessionId:ref.guestSessionId});hash=fingerprint(security,'CANCEL',{id});await lockOperation(tx,operationId);const prior=await tx.orderOperation.findUnique({where:{id:operationId}});if(prior){if(prior.ownerKey!==key||prior.action!=='CANCEL'||prior.orderId!==id||!equal(prior.fingerprint,hash))orderConflict('Идентификатор операции уже использован.');await tx.$queryRaw`SELECT id FROM "Order" WHERE id=${id}::uuid FOR SHARE`;await checkOrderAccess(tx,ref,fresh,secret,security);return load(tx,id);}}
   for(const l of ref.items)await lockItem(tx,l.itemId);
   await tx.$queryRaw`SELECT id FROM "Order" WHERE id=${id}::uuid FOR UPDATE`;
   const row=await tx.order.findUniqueOrThrow({where:{id}}),time=await now(tx);
+  if(!expiry)await checkOrderAccess(tx,row,session,secret,security);
   if(row.status==='COMPLETED'){if(expiry)return null;orderConflict('Заказ уже завершён.');}
   if(row.status!=='CANCELLED'){
     const holds=await tx.reservation.findMany({where:{id:{in:ref.items.map(l=>l.reservationId)}}});
@@ -105,9 +110,10 @@ export async function decideDelivery(db,id,session,secret,input,security,request
   const key=ownerKey(security,ref.customerId?{customerId:ref.customerId}:{guestSessionId:ref.guestSessionId}),hash=fingerprint(security,'DELIVERY_DECISION',{id,quoteId:input.quoteId,accepted:input.accepted});
   await lockOperation(tx,input.operationId);
   const prior=await tx.orderOperation.findUnique({where:{id:input.operationId}});
-  if(prior){if(prior.ownerKey!==key||prior.action!=='DELIVERY_DECISION'||prior.orderId!==id||!equal(prior.fingerprint,hash))orderConflict('Идентификатор операции уже использован.');return load(tx,id);}
+  if(prior){if(prior.ownerKey!==key||prior.action!=='DELIVERY_DECISION'||prior.orderId!==id||!equal(prior.fingerprint,hash))orderConflict('Идентификатор операции уже использован.');await tx.$queryRaw`SELECT id FROM "Order" WHERE id=${id}::uuid FOR SHARE`;await checkOrderAccess(tx,ref,fresh,secret,security);return load(tx,id);}
   for(const l of ref.items)await lockItem(tx,l.itemId);
   await tx.$queryRaw`SELECT id FROM "Order" WHERE id=${id}::uuid FOR UPDATE`;
+  await checkOrderAccess(tx,ref,fresh,secret,security);
   const row=await loadLogisticsOrder(tx,id),quote=row.logistics?.quotes[0],time=await now(tx);
   if(!quote||quote.id!==input.quoteId||!quoteIsCurrent(row,quote,time)||quote.consent||row.reserveUntil<=time||row.issues.some(i=>!i.resolvedAt)||row.items.some(l=>l.reservation.status!=='ACTIVE'||!canReleaseReservation(l.reservation.paymentState)))orderConflict('Условия устарели. Обновите заказ.');
   await tx.deliveryConsent.create({data:{quoteId:quote.id,accepted:input.accepted,createdAt:time}});
@@ -126,9 +132,10 @@ export async function changeOrderDeliveryAddress(db,id,session,secret,input,secu
   const key=ownerKey(security,ref.customerId?{customerId:ref.customerId}:{guestSessionId:ref.guestSessionId}),hash=fingerprint(security,'DELIVERY_ADDRESS',{id,version:input.version,address:input.address});
   await lockOperation(tx,input.operationId);
   const prior=await tx.orderOperation.findUnique({where:{id:input.operationId}});
-  if(prior){if(prior.ownerKey!==key||prior.action!=='DELIVERY_ADDRESS'||prior.orderId!==id||!equal(prior.fingerprint,hash))orderConflict('Идентификатор операции уже использован.');return load(tx,id);}
+  if(prior){if(prior.ownerKey!==key||prior.action!=='DELIVERY_ADDRESS'||prior.orderId!==id||!equal(prior.fingerprint,hash))orderConflict('Идентификатор операции уже использован.');await tx.$queryRaw`SELECT id FROM "Order" WHERE id=${id}::uuid FOR SHARE`;await checkOrderAccess(tx,ref,fresh,secret,security);return load(tx,id);}
   for(const l of ref.items)await lockItem(tx,l.itemId);
   await tx.$queryRaw`SELECT id FROM "Order" WHERE id=${id}::uuid FOR UPDATE`;
+  await checkOrderAccess(tx,ref,fresh,secret,security);
   const row=await loadLogisticsOrder(tx,id),time=await now(tx);
   if(row.version!==input.version||row.fulfillmentMethod!=='SHIPPING'||!['PENDING_CONFIRMATION','CONFIRMED'].includes(row.status)||row.logistics?.cancellationRequestedAt||(row.reserveUntil??row.confirmationDueAt)<=time||row.items.some(l=>l.reservation.status!=='ACTIVE'||!canReleaseReservation(l.reservation.paymentState)))orderConflict('Изменение адреса недоступно.');
   const revision=await tx.orderAddressRevision.create({data:{orderId:id,version:(row.addressRevisions[0]?.version??0)+1,address:input.address,createdAt:time}});

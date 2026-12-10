@@ -65,7 +65,7 @@ export function createApp({ env, probe, logger = createLogger(env), rateLimitOpt
   app.get('/favorites', (_req, res) => res.sendFile(local('./public/favorites.html')));
   app.get('/checkout', (_req, res) => res.set('Cache-Control', 'no-store').sendFile(local('./public/checkout.html')));
   // Stage 04.3: read-only shell; no sessions, persistence or auth endpoints.
-  app.get(['/account', '/account/orders', '/account/orders/:id', '/account/collection', '/account/collection/:id', '/account/fittings', '/account/profile', '/account/addresses', '/account/documents', '/account/notifications', '/account/settings'], (_req, res) => res.set('Cache-Control', 'no-store').sendFile(local('./public/account/index.html')));
+  app.get(['/account', '/account/orders', '/account/orders/:id', '/account/collection', '/account/collection/:id', '/account/fittings', '/account/fittings/:id', '/account/consultations', '/account/consultations/:id', '/account/profile', '/account/addresses', '/account/documents', '/account/notifications', '/account/settings'], (_req, res) => res.set('Cache-Control', 'no-store').sendFile(local('./public/account/index.html')));
   app.get(['/login', '/register', '/forgot-password', '/reset-password', '/verify-contact'], (_req, res) => res.set('Cache-Control', 'no-store').sendFile(local('./public/login.html')));
   // Stage 04.4: read-only informational pages; no public form submissions.
   app.get('/about', (_req, res) => res.sendFile(local('./public/about.html')));

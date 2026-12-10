@@ -25,7 +25,7 @@ const include = {
 const inventoryActions = ['ITEM_CREATED', 'ITEM_EDIT', 'ITEM_PRICE', 'ITEM_RECEIVE',
   'ITEM_INSPECT', 'ITEM_ARCHIVE', 'ITEM_RESTORE', 'ITEM_DELETE'];
 const unusedAsset = {
-  productMediaLinks: { none: {} }, itemMediaLinks: { none: {} },
+  orderMedia: { none: {} }, fittingMedia: { none: {} }, saleMedia: { none: {} }, orderDocuments: { none: {} }, saleDocuments: { none: {} }, productMediaLinks: { none: {} }, itemMediaLinks: { none: {} },
   branchMediaLinks: { none: {} }, itemDocumentLinks: { none: {} }
 };
 const json = value => JSON.parse(JSON.stringify(value, (_key, entry) => typeof entry === 'bigint' ? entry.toString() : entry));

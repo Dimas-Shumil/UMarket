@@ -15,6 +15,7 @@ import {createConsultation,adminConsultationCommand} from '../services/consultat
 import {cancelInTransaction,reservationCode} from '../services/reservation.service.js';
 import {sellInTransaction} from '../services/offline-sale.service.js';
 import {changeTransfer} from '../services/transfer.service.js';
+import {accountPurchase,listAccount,purchaseDto} from '../services/account.service.js';
 import {auditTransfer} from '../services/transfer-policy.js';
 
 test('08.4: isolated PostgreSQL fitting, competing holds, sale, transfer cancellation and consultation',async t=>{
@@ -63,6 +64,11 @@ test('08.4: isolated PostgreSQL fitting, competing holds, sale, transfer cancell
  const settings=await db.salesSettings.findUniqueOrThrow({where:{id:1}}),op=randomUUID(),sale={itemId:row.itemId,reservationId:row.reservationId,operationId:op,confirmationCode:reservationCode(crypt,row.reservationId),version:row.item.version,settingsVersion:settings.version,expectedBaseKopecks:'10000',expectedCatalogKopecks:'10000',expectedTotalKopecks:'10000',discountMode:'percent',discountValue:'0',discountReason:'',paymentMethod:'CASH'};
  const denied=await db.$transaction(tx=>sellInTransaction(tx,staff.employee,{...sale,operationId:randomUUID()},'test',crypt));assert.equal(denied.status,409);
  assert.equal((await command(row,'sale',{sale},op)).status,200);assert.equal((await command(row,'sale',{sale},op)).status,200);row=await fresh(row.id);assert.equal(row.outcome,'PURCHASED');assert.equal(row.item.status,'SOLD');assert.equal(await db.offlineSale.count({where:{itemId:it.id}}),1);
+ const saleRow=await db.offlineSale.findUniqueOrThrow({where:{itemId:it.id}});const customer=row.customerId;
+ assert.equal((await listAccount(db,customer,'collection',{page:1,limit:20,sort:'newest'},crypt)).total,1);
+ const purchase=purchaseDto(await accountPurchase(db,customer,saleRow.id));assert.equal(purchase.source.type,'FITTING');assert.equal(purchase.photos[0].assetId,asset.id);
+ const otherCustomer=await db.customerProfile.findFirstOrThrow({where:{id:{not:customer}}});await assert.rejects(accountPurchase(db,otherCustomer.id,saleRow.id),e=>e.status===404);
+
  const moving=await item();const made=await createFitting(db,winner.session,payload(moving,b),crypt,'test');row=await fresh(made.row.id);await command(row,'confirm');row=await fresh(row.id);await command(row,'transfer',{expectedArrivalAt:new Date(Date.now()+3600000).toISOString()});row=await fresh(row.id);assert.equal(row.transfers.length,1);assert.equal(row.transfers[0].reservationId,row.reservationId);
  // A null employee is not sufficient: the exact buyer cancellation receipt is mandatory.
  const beforeCancel=row.transfers[0];

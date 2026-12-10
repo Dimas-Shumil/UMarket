@@ -91,6 +91,9 @@ model User {
 }
 
 model CustomerProfile {
+  orderLinks OrderAccountLink[]
+  orderClaimChallenges OrderClaimChallenge[]
+  saleLinks OfflineSaleAccountLink[]
   fittings FittingRequest[]
   consultations ConsultationRequest[]
   orders Order[]
@@ -108,6 +111,7 @@ model CustomerProfile {
 }
 
 model Employee {
+  issuedSaleClaims OfflineSaleClaim[]
   fittingIssuesOpened FittingIssue[] @relation("FittingIssueOpener")
   fittingIssuesResolved FittingIssue[] @relation("FittingIssueResolver")
   fittings FittingRequest[]
@@ -278,6 +282,7 @@ model AuthChallenge {
 }
 
 model Address {
+  isDefault Boolean @default(false)
   id         String          @id @default(uuid()) @db.Uuid
   label      String?
   recipient  String
@@ -469,6 +474,9 @@ model ItemPriceHistory {
 }
 
 model Asset {
+  saleMedia OfflineSaleMedia[]
+  orderDocuments OrderItemDocument[]
+  saleDocuments OfflineSaleDocument[]
   orderMedia OrderItemMedia[]
   fittingMedia FittingRequestMedia[]
   storageKind       String         @default("STATIC")
@@ -717,6 +725,10 @@ enum OfflinePaymentMethod {
 }
 
 model OfflineSale {
+  accountLink OfflineSaleAccountLink?
+  claims OfflineSaleClaim[]
+  historyMedia OfflineSaleMedia[]
+  historyDocuments OfflineSaleDocument[]
   id String @id @default(uuid()) @db.Uuid
   itemId String @unique @db.Uuid
   item Item @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Cascade)
@@ -894,6 +906,9 @@ enum OrderCancelReason {
   EMPLOYEE_CANCELLED
 }
 model Order {
+  originalClaimEmail String?
+  accountLink OrderAccountLink?
+  claimChallenges OrderClaimChallenge[]
   addressRevisions OrderAddressRevision[]
   requestedDeliveryMode LogisticsMode?
   logistics OrderLogistics?
@@ -945,6 +960,7 @@ model Order {
   @@index([pickupBranchId, status])
 }
 model OrderItem {
+  historyDocuments OrderItemDocument[]
   transfers Transfer[]
   shipmentItems ShipmentItem[]
   verification OrderItemVerification?
@@ -1309,5 +1325,98 @@ model FittingRequestMedia {
   asset Asset @relation(fields: [assetId], references: [id], onDelete: Restrict)
   checksum String
   @@unique([fittingId, assetId])
+  @@index([assetId])
+}
+
+model OrderAccountLink {
+  id String @id @default(uuid()) @db.Uuid
+  orderId String @unique @db.Uuid
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  customerId String @db.Uuid
+  customer CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  linkedAt DateTime @default(now()) @db.Timestamptz(3)
+  proofMethod String
+  @@index([customerId])
+}
+
+model OrderClaimChallenge {
+  id String @id @default(uuid()) @db.Uuid
+  orderId String @db.Uuid
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  customerId String @db.Uuid
+  customer CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  secretDigest String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+  attempts Int @default(0)
+  @@index([orderId])
+  @@index([customerId])
+}
+
+model OfflineSaleAccountLink {
+  id String @id @default(uuid()) @db.Uuid
+  saleId String @unique @db.Uuid
+  sale OfflineSale @relation(fields: [saleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  customerId String @db.Uuid
+  customer CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  linkedAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([customerId])
+}
+
+model OfflineSaleClaim {
+  id String @id @default(uuid()) @db.Uuid
+  saleId String @db.Uuid
+  sale OfflineSale @relation(fields: [saleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  secretDigest String @unique
+  issuedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+  issuedBy Employee @relation(fields: [issuedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  @@index([saleId])
+}
+
+model OfflineSaleMedia {
+  id String @id @default(uuid()) @db.Uuid
+  saleId String @db.Uuid
+  sale OfflineSale @relation(fields: [saleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  assetId String @db.Uuid
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  checksum String
+  position Int
+  source String
+  @@unique([saleId, assetId])
+  @@index([saleId])
+  @@index([assetId])
+}
+
+model OrderItemDocument {
+  id String @id @default(uuid()) @db.Uuid
+  orderItemId String @db.Uuid
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  assetId String @db.Uuid
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  checksum String
+  position Int
+  kind String
+  caption String?
+  @@unique([orderItemId, assetId])
+  @@index([orderItemId])
+  @@index([assetId])
+}
+
+model OfflineSaleDocument {
+  id String @id @default(uuid()) @db.Uuid
+  saleId String @db.Uuid
+  sale OfflineSale @relation(fields: [saleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  assetId String @db.Uuid
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  checksum String
+  position Int
+  kind String
+  caption String?
+  @@unique([saleId, assetId])
+  @@index([saleId])
   @@index([assetId])
 }

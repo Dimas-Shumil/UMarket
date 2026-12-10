@@ -84,6 +84,24 @@ export function authService(db, security) {
         return true;
       });
     },
+    async changePassword(session,current,password){
+      const user=await db.user.findUnique({where:{id:session.userId}});
+      if(!user||!await verifyPassword(current,user.passwordHash))reject(401);
+      const passwordHash=await hashPassword(password);
+      return db.$transaction(async tx=>{
+        await lockEmail(tx,user.emailKey);const fresh=await lockedSession(tx,session.id);
+        const found=await tx.user.findUnique({where:{id:user.id}});
+        if(fresh.userId!==user.id||found.status!=='ACTIVE'||found.passwordHash!==user.passwordHash)reject(401);
+        await tx.user.update({where:{id:user.id},data:{passwordHash}});
+        await tx.authChallenge.updateMany({where:{userId:user.id,purpose:{in:['RESET_PASSWORD','STAFF_RESET_PASSWORD']},consumedAt:null},data:{consumedAt:new Date(),secretDigest:'consumed'}});
+        await tx.session.updateMany({where:{userId:user.id,revokedAt:null},data:{revokedAt:new Date()}});
+        return issueSession(tx,security,user.id,'BUYER');
+      });
+    },
+    async revokeOthers(session){
+      const user=await db.user.findUnique({where:{id:session.userId}});if(!user)reject(401);
+      await db.$transaction(async tx=>{await lockEmail(tx,user.emailKey);const fresh=await lockedSession(tx,session.id);if(fresh.userId!==user.id)reject(401);await tx.session.updateMany({where:{userId:user.id,scope:'BUYER',id:{not:session.id},revokedAt:null},data:{revokedAt:new Date()}});});
+    },
     async login(email, password, oldId, scope = 'BUYER') {
       const snapshot = await db.user.findUnique({ where: { emailKey: email } });
       const correct = await verifyPassword(password, snapshot?.passwordHash ?? await dummy);

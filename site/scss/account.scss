@@ -78,3 +78,17 @@
 @media (max-width: 700px) { .account-content { gap:16px; } .account-demo { font-size:.75rem; } .account-two,.account-detail,.account-form-grid { grid-template-columns:1fr; } .account-collection { grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 10px; } .account-hero { min-height:230px; } .account-hero-copy { max-width:82%; padding:20px; } .account-hero::before { background:linear-gradient(90deg,#35391f 0%,#35391ff5 25%,#35391f44 100%),url('/site/images/hero/new-1672.webp') 72% center / cover no-repeat; } .account-actions.product-actions .product-action { width:100%; } .account-piece h3 { font-size:.85rem; } .account-piece .account-muted { font-size:.76rem; } .account-quick-link { padding:14px 12px; } }
 
 .account-field select, .account-field textarea { width:100%; min-width:0; min-height:48px; border:1px solid #b9aa96; border-radius:10px; padding:10px 13px; background:var(--milk); color:var(--ink); }
+
+// 08.5: live server-backed account.
+.account-live-section { display:grid; gap:20px; min-width:0; align-content:start; }
+.account-real-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.account-real-metrics .account-panel { padding:18px 14px; }
+.account-facts { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:8px 18px; margin:0; font-size:.88rem; }
+.account-facts dt { color:var(--ink-muted); }
+.account-facts dd { margin:0; overflow-wrap:anywhere; }
+.account-live-section .account-panel > .account-mini { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+.account-live-section .account-panel > .account-photo { max-width:440px; }
+.account-live-section .account-collection .account-panel { padding:12px; align-content:start; }
+.account-live-section select { min-width:0; max-width:100%; min-height:44px; padding:8px 12px; background:var(--milk); color:var(--ink); border:1px solid #b9aa96; border-radius:9px; }
+@media (max-width:1100px) { .account-real-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:700px) { .account-live-section { gap:14px; } .account-facts { grid-template-columns:1fr; gap:5px; } .account-facts dd { margin-bottom:8px; } }

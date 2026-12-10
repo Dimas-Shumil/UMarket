@@ -1,0 +1,37 @@
+import {make} from './shopping-ui.js';
+import {money} from './catalog-model.js';
+import {actionButton} from './button-motion.js';
+import {buyerRequest,buyerContext,signalBuyer} from './buyer-api.js';
+const p=text=>make('p','checkout-note',text);
+const date=value=>value?new Date(value).toLocaleString('ru-RU'):'—';
+const price=value=>value==null?'Не рассчитано':money(value);
+export const orderLabels={PENDING_CONFIRMATION:'Ожидает подтверждения наличия',CONFIRMED:'Наличие подтверждено',PROCESSING:'Подготовка заказа',READY_FOR_PICKUP:'Готов к получению',COMPLETED:'Заказ получен',CANCELLED:'Заказ отменён'};
+const transferLabels={REQUESTED:'Перемещение запрошено',READY:'Готов к перемещению',IN_TRANSIT:'В пути',RECEIVED:'Поступил в филиал',RETURNING:'Возвращается',RETURNED:'Возвращён',CANCELLED:'Отменено'};
+const shipmentLabels={PLANNED:'Планируется',PREPARING:'Подготовка',READY_TO_SHIP:'Готово к отправке',SHIPPED:'Отправлено',DELIVERED:'Доставлено',CANCELLED:'Отменено'};
+const paymentLabels={PAID_ON_PICKUP:'Оплата при получении подтверждена',NOT_CONFIRMED:'Оплата не подтверждена',CANCELLED:'Заказ отменён'};
+export const deliveryFields=[['region','Регион',150],['city','Населённый пункт',150],['postal','Индекс',6],['street','Улица',150],['house','Дом',150],['apartment','Квартира',80],['deliveryComment','Комментарий к доставке',500]];
+export function renderOrderDetails(row,{onUpdate,onError,allowClaim=false}){
+ const detail=make('div','checkout-items'),controls=make('div','account-actions product-actions');
+ detail.append(p('Заказ № '+row.number+' · '+date(row.createdAt)),p(orderLabels[row.status]||'Уточняется'),p('Изделия: '+price(row.itemsTotalKopecks)),p('Итого: '+price(row.totalKopecks)),p(paymentLabels[row.paymentState]||'Оплата не подтверждена'));
+ if(row.originalItemsKopecks!==row.itemsTotalKopecks)detail.append(p('Первоначальная стоимость: '+price(row.originalItemsKopecks)));
+ if(!['CANCELLED','COMPLETED'].includes(row.status))detail.append(p((row.reserveUntil?'Резерв до: ':'Подтверждение наличия до: ')+date(row.reserveUntil||row.confirmationDueAt)));
+ if(row.pickupBranch)detail.append(p('Самовывоз: '+row.pickupBranch.name+' · '+row.pickupBranch.address));
+ if(row.fulfillmentMethod==='SHIPPING')detail.append(p('Доставка по России'),p('Адрес: '+deliveryFields.filter(([k])=>k!=='deliveryComment').map(([k])=>row.deliveryAddress?.[k]).filter(Boolean).join(', ')));
+ if(row.pickupCode)detail.append(p('Код получения (предъявите только при выдаче): '+row.pickupCode));
+ for(const line of row.items){const n=p(`${line.snapshot.name||'Изделие'} · ${line.snapshot.sku||'—'} · ${price(line.priceKopecks)}`);const url=line.photos?.[0]?.url;if(url){const img=make('img');img.src=url;img.alt=line.snapshot.name||'Фото изделия';img.width=64;img.loading='lazy';n.prepend(img);}detail.append(n);const s=line.snapshot;const specs=[s.metal,s.fineness&&'Проба: '+s.fineness,s.weightGrams&&'Вес: '+s.weightGrams+' г',s.sizeValue&&'Размер: '+s.sizeValue,s.conditionDescription,s.defects,s.completeness].filter(Boolean);if(specs.length)detail.append(p(specs.join(' · ')));}
+ if(row.logistics){const g=row.logistics;detail.append(p(g.status==='CANCELLATION_PENDING'?'Отмена запрошена; ожидаем безопасного завершения перемещений.':`Сборка: ${g.readyCount} из ${g.itemCount} изделий.`));if(g.overdue)detail.append(p('Уточняем сроки перемещения. Изделия остаются в резерве.'));if(g.expectedReadyAt)detail.append(p('Плановое прибытие: '+date(g.expectedReadyAt)));if(g.quote){const q=g.quote;detail.append(p(`Доставка: ${price(q.deliveryKopecks)} · Всего: ${price(q.totalKopecks)} · расчёт №${q.version}`),p(q.accepted===true?'Условия согласованы':q.accepted===false?'Условия отклонены':'Подтвердите условия доставки.'));for(const sh of q.shipments)detail.append(p(`${sh.carrierName} · ${sh.shippingMethod} · ${sh.items.length} изд. · ${price(sh.deliveryKopecks)} · ${date(sh.expectedDeliveryFrom)}–${date(sh.expectedDeliveryTo)}`));}if(g.readyForPayment)detail.append(p('Логистика готова. Онлайн-оплата пока недоступна.'));}
+ for(const t of row.transfers??[])detail.append(p('Перемещение: '+(transferLabels[t.status]||'Уточняется')+(t.expectedArrivalAt?' · '+date(t.expectedArrivalAt):'')));
+ for(const s of row.shipments??[])detail.append(p('Отправление: '+(shipmentLabels[s.status]||'Уточняется')+' · '+s.carrierName+(s.trackingNumber?' · Трек-номер: '+s.trackingNumber:'')));
+ let busy=false;const perform=async(button,path,body,after)=>{if(busy)return;busy=true;const all=[...controls.querySelectorAll('button'),...detail.querySelectorAll('button,input')],prior=all.map(n=>n.disabled);all.forEach(n=>n.disabled=true);try{const ctx=await buyerContext(),result=await buyerRequest(path,{method:'POST',csrf:ctx.csrf,body});if(after)await after(result);else onUpdate(result);}catch(e){onError(e.message);}finally{busy=false;all.forEach((n,i)=>n.disabled=prior[i]);}};
+ const button=(label,fn)=>{const b=actionButton(label,false);b.type='button';b.addEventListener('click',()=>fn(b));controls.append(b);return b;};
+ button('Обновить статус',async b=>{if(busy)return;busy=true;b.disabled=true;try{onUpdate(await buyerRequest('orders/'+row.id));}catch(e){onError(e.message);}finally{busy=false;b.disabled=false;}});
+ if(row.logistics?.quote?.accepted===null){const q=row.logistics.quote;for(const [accepted,label] of [[true,'Согласовать доставку'],[false,'Отказаться от условий']]){const operationId=crypto.randomUUID();button(label,b=>{if(confirm(accepted?'Подтвердить стоимость и сроки доставки?':'Отказаться от текущего расчёта?'))perform(b,'orders/'+row.id+'/delivery/decision',{operationId,quoteId:q.id,accepted});});}}
+ if(row.fulfillmentMethod==='SHIPPING'&&['PENDING_CONFIRMATION','CONFIRMED'].includes(row.status)&&row.logistics?.status!=='CANCELLATION_PENDING'){
+  const d=make('details','checkout-note'),form=make('form','account-form'),fields={};d.append(make('summary','','Изменить адрес доставки'));
+  for(const [key,label,max] of deliveryFields){const l=make('label','account-field',label),n=make('input');n.name=key;n.value=row.deliveryAddress?.[key]??'';n.required=!['apartment','deliveryComment'].includes(key);n.maxLength=max;if(key==='postal')n.pattern='[0-9]{6}';fields[key]=n;l.append(n);form.append(l);}
+  const save=actionButton('Сохранить новый адрес',false);save.type='submit';form.append(save);let operationId=crypto.randomUUID(),last;form.addEventListener('submit',e=>{e.preventDefault();if(!confirm('Изменить адрес? Предыдущий расчёт доставки утратит силу.'))return;const address=Object.fromEntries(Object.entries(fields).map(([k,n])=>[k,n.value.trim()]));const fingerprint=JSON.stringify(address);if(last&&last!==fingerprint)operationId=crypto.randomUUID();last=fingerprint;perform(save,'orders/'+row.id+'/delivery/address-change',{operationId,version:row.version,address});});d.append(form);detail.append(d);
+ }
+ if(row.canCancel){const operationId=crypto.randomUUID();button('Отменить заказ',b=>{if(confirm('Отменить весь заказ?'))perform(b,'orders/'+row.id+'/cancel',{operationId},result=>{signalBuyer('shopping');onUpdate(result);});});}
+ if(allowClaim)button('Добавить заказ в личный кабинет',async b=>{const ctx=await buyerContext();if(!ctx.email){location.assign('/login?return=checkout');return;}if(confirm('Подтвердить добавление заказа в ваш аккаунт?'))perform(b,'orders/'+row.id+'/claim',{},result=>location.assign('/account/orders/'+result.id));});
+ return {detail,controls};
+}

@@ -1,3 +1,4 @@
+import {renderLiveAccount} from './account-live.js';
 import { buyerRequest } from './buyer-api.js';
 import { demoCatalog } from './catalog-mode.js';
 import {authRequest} from './auth-api.js';
@@ -64,46 +65,13 @@ window.addEventListener('pageshow',ev=>{if(ev.persisted)location.reload();});
 window.addEventListener('shopping:change',()=>{const a=nav.querySelector('a[href="/favorites"]');if(a)a.setAttribute('aria-label','Избранное: '+shopping.get().favorites.length);});
 let realUser=false;
 async function renderBuyer(context){
-  realUser=true;status.hidden=true;layout.hidden=false;nav.hidden=true;
-  root.querySelector('[data-demo-note]').hidden=true;
-  layout.classList.add('is-guest');
-  const message=p('');message.setAttribute('role','status');
-  const logout=btn('Выйти',async()=>{
-    try{await authRequest('logout',{method:'POST',csrf:context.csrf});location.replace('/account');}
-    catch(error){message.textContent=error.message;}
-  });
-  content.replaceChildren(heading('Личный кабинет','h1'),panel(heading(context.email),actions(action('Активные сессии','/account/settings',false),logout)),message);
-  content.append(actions(action('Мой профиль','/account/profile',false),action('Избранное','/favorites',false),action('Корзина','/cart',false)));
+  realUser=true;status.hidden=true;layout.hidden=false;nav.hidden=false;
+  root.querySelector('[data-demo-note]').hidden=true;layout.classList.remove('is-guest');
   window.addEventListener('buyer:expired', () => { content.replaceChildren(); location.reload(); }, { once: true });
   if (!demoCatalog) window.addEventListener('shopping:change', () => {
     if (shopping.ready && shopping.csrf !== context.csrf) { content.replaceChildren(); location.reload(); }
   });
-  if(location.pathname==='/account/profile') {
-    const values=await buyerRequest('account/profile');
-    if(values.email!==context.email){ location.reload(); return; }
-    const form=editor(profileFields.slice(0,3),values,validateProfile,async body=>{
-      const submit=form.querySelector('button[type="submit"]');
-      if(submit.disabled)return;
-      submit.disabled=true;
-      try{
-        const saved=await buyerRequest('account/profile',{method:'PATCH',csrf:context.csrf,body});
-        for(const [key] of profileFields.slice(0,3))form.querySelector('#account-field-'+key).value=saved[key]??'';
-        message.textContent='Профиль сохранён.';
-      }catch(error){message.textContent=error.message;}finally{submit.disabled=false;}
-    });
-    content.append(panel(heading('Мой профиль'),p('Почта для входа: '+values.email),form));
-  }
-  if(location.pathname!=='/account/settings')return;
-  const rows=await authRequest('sessions');
-  content.append(heading('Активные сессии'));
-  for(const row of rows){
-    const card=panel(heading(row.current?'Текущая сессия':'Другая сессия'),p('Вход: '+new Date(row.createdAt).toLocaleString('ru-RU')),p('Последняя активность: '+new Date(row.lastSeenAt).toLocaleString('ru-RU')));
-    if(!row.current)card.append(btn('Завершить сессию',async()=>{
-      try{await authRequest('sessions/'+row.id,{method:'DELETE',csrf:context.csrf});card.remove();}
-      catch(error){message.textContent=error.message;}
-    },false));
-    content.append(card);
-  }
+  await renderLiveAccount({content,nav,context});
 }
 try{
   const context=await authRequest('context');

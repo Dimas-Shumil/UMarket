@@ -1,3 +1,4 @@
+import {attachAccount} from './account.routes.js';
 import {attachFittings} from './fittings.routes.js';
 import {attachConsultations} from './consultation.routes.js';
 import { attachCheckout } from './checkout.routes.js';
@@ -28,7 +29,7 @@ export function authRouter(db, security, env) {
   const save = (res, issued) => res.cookie(name, issued.token, { ...cookie, maxAge: issued.session.userId ? 30 * day : day });
   const csrf = session => security.digest('csrf', session.tokenDigest);
   const requireUser = req => { if (!req.session?.userId) reject(401); };
-  api.use(['/auth','/shopping','/account/profile','/checkout','/orders','/fittings','/consultations'], async (req, res, next) => {
+  api.use(['/auth','/shopping','/account','/checkout','/orders','/fittings','/consultations'], async (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     const entry = (req.get('cookie') || '').split(';').map(v => v.trim()).find(v => v.startsWith(name + '='));
     req.session = await readSession(db, security, entry?.slice(name.length + 1));
@@ -96,6 +97,9 @@ export function authRouter(db, security, env) {
     await revoke(req, res, req.params.id);
   });
   api.post('/auth/logout', async (req, res) => { requireUser(req); await revoke(req, res, req.session.id); });
+  api.post('/auth/change-password',limit({limit:10}),async(req,res)=>{requireUser(req);const data=input({currentPassword:z.string().min(1).max(128),password},req);save(res,await auth.changePassword(req.session,data.currentPassword,data.password));res.sendStatus(204);});
+  api.post('/auth/sessions/revoke-others',async(req,res)=>{requireUser(req);await auth.revokeOthers(req.session);res.sendStatus(204);});
+  attachAccount(api,db,security,env);
   attachShopping(api, db, csrf);
   attachCheckout(api,db,security,env);
   attachOrders(api,db,security,env);

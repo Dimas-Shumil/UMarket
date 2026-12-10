@@ -13,13 +13,15 @@ import {createApp} from '../app.js';
 import {authRouter} from '../routes/auth.routes.js';
 import {issueSession} from '../services/account-session.service.js';
 import {createCatalog,publicStock} from '../services/catalog.service.js';
-import {createOrder,cancelOrder,expireOrder,decideDelivery,changeOrderDeliveryAddress} from '../services/order.service.js';
+import {createOrder,cancelOrder,expireOrder,decideDelivery,changeOrderDeliveryAddress,getOrder,recoverOrder} from '../services/order.service.js';
 import {checkoutQuote} from '../services/checkout.service.js';
 import {reserveInTransaction,cancelInTransaction,expireDueReservations,createLockedReservation,lockItem} from '../services/reservation.service.js';
 import {createTransferInTransaction,changeTransfer} from '../services/transfer.service.js';
 import {guestDigest,guestSecret,pickupCode} from '../services/order-access.service.js';
 import {sellInTransaction} from '../services/offline-sale.service.js';
 import {adminOrderOperation,quoteOrderPrice} from '../services/admin-order.service.js';
+import {claimCookie,requestOrderClaim,confirmOrderClaim} from '../services/account-claim.service.js';
+import {accountOrder as readAccountOrder,listAccount} from '../services/account.service.js';
 import {orderDetail,listOrders,deliveryQuoteHistory} from '../services/order-read.service.js';
 
 test('08.1: isolated PostgreSQL checkout, grouped holds, history, authorization and competing transactions',async t=>{
@@ -70,6 +72,25 @@ test('08.1: isolated PostgreSQL checkout, grouped holds, history, authorization 
  assert.equal((await call('/api/orders/'+row.id+'/cancel',{headers:{cookie:guest.headers.cookie}},'POST',{operationId:randomUUID()})).status,403);
  const op=randomUUID();const done=await cancelOrder(db,row.id,guest.session,null,op,crypt,'test');assert.equal(done.status,'CANCELLED');assert.ok((await hold(row)).every(h=>h.status==='CANCELLED'));assert.equal(await available(x),1);assert.equal(await available(y),1);
  assert.equal((await cancelOrder(db2,row.id,guest.session,null,op,crypt,'test')).status,'CANCELLED');assert.equal((await make(guest,p)).row.status,'CANCELLED');
+ // 08.5: guest possession plus verified original email, not contact matching alone.
+ const claimUser=await db.user.create({data:{email:'guest@example.test',emailKey:'guest@example.test',passwordHash:'test',status:'ACTIVE',emailVerifiedAt:new Date(),profile:{create:{}}},include:{profile:true}});
+ const claimed=await issueSession(db,crypt,claimUser.id),wrong=await issueSession(db,crypt,account.id);
+ await assert.rejects(claimCookie(db,wrong.session,row.id,guestSecret(crypt,row.id),crypt));
+ const result=await claimCookie(db,claimed.session,row.id,guestSecret(crypt,row.id),crypt);assert.equal(result.id,row.id);
+ assert.equal((await readAccountOrder(db,claimUser.profile.id,row.id,crypt)).id,row.id);
+ await assert.rejects(readAccountOrder(db,account.profile.id,row.id,crypt),e=>e.status===404);
+ await assert.rejects(getOrder(db,row.id,guest.session,guestSecret(crypt,row.id),crypt),e=>e.status===404);
+ await assert.rejects(recoverOrder(db,guest.session,p.operationId,crypt),e=>e.status===404);
+ assert.equal(await db.orderAccountLink.count({where:{orderId:row.id}}),1);
+ assert.equal((await listAccount(db,claimUser.profile.id,'orders',{page:1,limit:20,status:'cancelled',sort:'newest'},crypt)).total,1);
+ const emailGuest=await buyer([await item()]),emailOrder=(await make(emailGuest,await payload(emailGuest))).row;
+ await requestOrderClaim(db,claimed.session,emailOrder.number,crypt);
+ const mail=await db.outboxMessage.findFirstOrThrow({where:{kind:'ORDER_ACCOUNT_CLAIM'}}),secret=crypt.open(mail.payload).secret;
+ await assert.rejects(confirmOrderClaim(db,claimed.session,emailOrder.number,'x'.repeat(43),crypt),e=>e.status===404);
+ assert.equal((await confirmOrderClaim(db,claimed.session,emailOrder.number,secret,crypt)).id,emailOrder.id);
+ await assert.rejects(getOrder(db,emailOrder.id,emailGuest.session,guestSecret(crypt,emailOrder.id),crypt),e=>e.status===404);
+ await cancelOrder(db,emailOrder.id,claimed.session,null,randomUUID(),crypt,'test');
+
  const u=await item(),v=await item(),g1=await buyer([u,v]),g2=await buyer([u]);const q1=await payload(g1),q2=await payload(g2);
  const competing=await Promise.allSettled([make(g1,q1),make(g2,q2,db2)]);assert.equal(competing.filter(x=>x.status==='fulfilled').length,1);const winner=competing.find(x=>x.status==='fulfilled').value.row;assert.equal(await db.reservation.count({where:{itemId:u.id,status:'ACTIVE'}}),1);assert.equal(await db.reservation.count({where:{itemId:v.id,status:'ACTIVE'}}),winner.items.length===2?1:0);
  const c=await item(),d=await item(),accountBuyer=await buyer([c,d],account.id),q=await payload(accountBuyer);

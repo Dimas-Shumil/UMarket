@@ -1,3 +1,4 @@
+import { freezeSaleHistory,saleHistory } from './account-history.service.js';
 import { transferSelection } from './transfer-policy.js';
 import { inventoryTransaction } from './admin-staff.service.js';
 import { reject } from './auth.service.js';
@@ -33,10 +34,12 @@ export const createSale=(db,session,input,requestId,security)=>inventoryTransact
 // Shared write primitive: callers must hold stock locks and validate all business rules.
 export async function commitLockedSale(tx,actor,{item,reservation,operationId,base,calculated,limit,settings,input,time,requestId,snapshot}) {
     if(reservation) await tx.reservation.update({where:{id:reservation.id},data:{status:'COMPLETED',releasedAt:time}});
+    const history=await saleHistory(tx,item.id);
     const sale=await tx.offlineSale.create({data:{itemId:item.id,branchId:item.branchId,employeeId:actor.id,reservationId:reservation?.id??null,operationId,
       catalogPriceKopecks:item.priceKopecks,originalPriceKopecks:base,discountKopecks:calculated.discount,priceKopecks:calculated.total,
       discountReason:calculated.discount>0n?input.discountReason:null,discountLimitSnapshot:limit,paymentMethod:input.paymentMethod,soldAt:time,
-      snapshot:json(snapshot??{name:item.product.name,sku:item.sku,uin:item.uin,condition:item.condition,metal:item.metal,fineness:item.fineness,weightGrams:item.weightGrams,sizeValue:item.sizeValue,sizeUnit:item.sizeUnit,stones:item.stones,role:actor.role,settingsVersion:settings.version,reservedPriceKopecks:reservation?.reservedPriceKopecks??null,branchName:item.branch.name,employeeName:[actor.firstName,actor.lastName].filter(Boolean).join(' ')})}});
+      snapshot:json({...((snapshot??{name:item.product.name,sku:item.sku,uin:item.uin,condition:item.condition,metal:item.metal,fineness:item.fineness,weightGrams:item.weightGrams,sizeValue:item.sizeValue,sizeUnit:item.sizeUnit,color:item.color,conditionDescription:item.conditionDescription,defects:item.defects,completeness:item.completeness,stones:item.stones,role:actor.role,settingsVersion:settings.version,reservedPriceKopecks:reservation?.reservedPriceKopecks??null,branchName:item.branch.name,employeeName:[actor.firstName,actor.lastName].filter(Boolean).join(' ')})),...history})}});
+    await freezeSaleHistory(tx,sale,history);
     await tx.item.update({where:{id:item.id},data:{status:'SOLD',version:{increment:1}}});
     if(reservation) await tx.auditEvent.create({data:{objectType:'Item',objectId:item.id,branchId:item.branchId,actorId:actor.id,requestId,action:'RESERVATION_COMPLETED',changes:{reservation:dto({...reservation,status:'COMPLETED',releasedAt:time}),saleId:sale.id}}});
     await tx.auditEvent.create({data:{objectType:'Item',objectId:item.id,branchId:item.branchId,actorId:actor.id,requestId,action:'OFFLINE_SALE_CREATED',changes:{sale:json(sale)}}});
