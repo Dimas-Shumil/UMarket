@@ -238,7 +238,8 @@ function display(item) {
   for (const action of actions) {
     $('item-commands').append(button(actionLabels[action], () => void runCommand(action), action === 'delete' ? 'danger-button' : 'subtle'));
   }
-  if (item?.status === 'AT_BRANCH') {
+  if(item?.transfer){$('item-actions').hidden=false;const a=document.createElement('a');a.href='/admin/transfers?id='+encodeURIComponent(item.transfer.id);a.textContent='Перемещение · '+new Date(item.transfer.expectedArrivalAt).toLocaleString('ru-RU');$('item-commands').append(a);}
+  if (item?.status === 'AT_BRANCH'&&!item.transfer) {
     $('item-actions').hidden = false;
     const route = document.createElement('a');
     route.href = item.reserved ? '/admin/reservations?q=' + encodeURIComponent(item.sku) : '/admin/sales?q=' + encodeURIComponent(item.sku);
@@ -372,7 +373,8 @@ async function loadHistory(reset = false) {
       const row = element('article', null, 'catalog-item');
       row.append(element('strong', historyLabels[event.action] || event.action),
         element('p', [new Date(event.occurredAt).toLocaleString('ru-RU'), event.employee, event.reason].filter(Boolean).join(' · ')));
-      if (event.reservation) {
+      if(event.transfer){row.append(element('p','Перемещение '+event.transfer.status+' · '+event.transfer.id));const a=element('a','Карточка перемещения');a.href='/admin/transfers?id='+encodeURIComponent(event.transfer.id);row.append(a);}
+      else if (event.reservation) {
         const r = event.reservation;
         const purpose = { PURCHASE: 'Покупка', FITTING: 'Примерка', PICKUP: 'Самовывоз' }[r.purpose];
         row.append(element('p', [purpose, 'До ' + new Date(r.expiresAt).toLocaleString('ru-RU'), r.id].filter(Boolean).join(' · ')));

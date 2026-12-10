@@ -124,6 +124,12 @@ model Employee {
   offlineSales OfflineSale[]
   reservationSettings ReservationSettings[]
   salesSettings SalesSettings[]
+  transfersCreated Transfer[] @relation("TransferCreator")
+  transfersConfirmed Transfer[] @relation("TransferConfirmer")
+  transfersDispatched Transfer[] @relation("TransferDispatcher")
+  transfersReceived Transfer[] @relation("TransferReceiver")
+  transfersCancelled Transfer[] @relation("TransferCanceller")
+  transfersReturned Transfer[] @relation("TransferReturner")
 
   @@unique([userId])
 }
@@ -154,6 +160,8 @@ model Branch {
   auditEvents AuditEvent[]
   reservations Reservation[]
   offlineSales OfflineSale[]
+  transfersOut Transfer[] @relation("TransferSource")
+  transfersIn Transfer[] @relation("TransferDestination")
 }
 
 model BranchUsage {
@@ -390,6 +398,7 @@ model Item {
   cartLines            CartLine[]
   reservations         Reservation[]
   offlineSale          OfflineSale?
+  transfers Transfer[]
 
   @@index([productId, status])
   @@index([branchId, status])
@@ -639,6 +648,8 @@ model Reservation {
   extensionCount Int @default(0)
   offlineSale OfflineSale?
 
+  transfers Transfer[]
+
   // PostgreSQL also enforces a partial unique index on itemId WHERE status = ACTIVE.
   @@index([itemId, status])
   @@index([status, expiresAt])
@@ -691,6 +702,7 @@ model ReservationSettings {
   purchaseHours Int @default(2)
   fittingHours Int @default(24)
   pickupHours Int @default(48)
+  transferArrivalHours Int @default(48)
   version Int @default(1)
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
   updatedById String? @db.Uuid
@@ -705,4 +717,81 @@ model SalesSettings {
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
   updatedById String? @db.Uuid
   updatedBy Employee? @relation(fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+}
+
+
+enum TransferStatus {
+  REQUESTED
+  READY
+  IN_TRANSIT
+  RECEIVED
+  CANCELLED
+  RETURNING
+  RETURNED
+}
+
+enum TransferPurpose {
+  STOCK
+  FITTING
+  PICKUP
+  PURCHASE
+  CONSOLIDATION
+  OTHER
+}
+
+enum TransferIssue {
+  DELAY
+  MISMATCH
+  DAMAGE
+  WRONG_BRANCH
+  MISSING
+  OTHER
+}
+
+model Transfer {
+  id String @id @default(uuid()) @db.Uuid
+  itemId String @db.Uuid
+  item Item @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  sourceBranchId String @db.Uuid
+  sourceBranch Branch @relation("TransferSource", fields: [sourceBranchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  destinationBranchId String @db.Uuid
+  destinationBranch Branch @relation("TransferDestination", fields: [destinationBranchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  reservationId String? @db.Uuid
+  reservation Reservation? @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  status TransferStatus @default(REQUESTED)
+  purpose TransferPurpose
+  reason String
+  comment String?
+  createdById String @db.Uuid
+  createdBy Employee @relation("TransferCreator", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  confirmedById String? @db.Uuid
+  confirmedBy Employee? @relation("TransferConfirmer", fields: [confirmedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  dispatchedById String? @db.Uuid
+  dispatchedBy Employee? @relation("TransferDispatcher", fields: [dispatchedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  receivedById String? @db.Uuid
+  receivedBy Employee? @relation("TransferReceiver", fields: [receivedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  cancelledById String? @db.Uuid
+  cancelledBy Employee? @relation("TransferCanceller", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  returnById String? @db.Uuid
+  returnBy Employee? @relation("TransferReturner", fields: [returnById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  confirmedAt DateTime? @db.Timestamptz(3)
+  dispatchedAt DateTime? @db.Timestamptz(3)
+  expectedArrivalAt DateTime @db.Timestamptz(3)
+  receivedAt DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+  returnAt DateTime? @db.Timestamptz(3)
+  originalReservationExpiresAt DateTime? @db.Timestamptz(3)
+  postArrivalHoldHours Int
+  reservationPolicyVersion Int
+  issue TransferIssue?
+  issueComment String?
+  damaged Boolean @default(false)
+  version Int @default(1)
+  @@index([itemId, createdAt])
+  @@index([sourceBranchId, status])
+  @@index([destinationBranchId, status])
+  @@index([status, expectedArrivalAt])
+  @@index([reservationId])
+  @@index([createdAt])
 }

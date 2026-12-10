@@ -1,7 +1,7 @@
 import { inventoryTransaction } from './admin-staff.service.js';
 import { reject } from './auth.service.js';
 const config = {
-  reservations: { model: 'reservationSettings', table: 'ReservationSettings', fields: ['purchaseHours','fittingHours','pickupHours'] },
+  reservations: { model: 'reservationSettings', table: 'ReservationSettings', fields: ['purchaseHours','fittingHours','pickupHours','transferArrivalHours'] },
   sales: { model: 'salesSettings', table: 'SalesSettings', fields: ['staffDiscountLimitBps','managerDiscountLimitBps'] }
 };
 export const readSettings = (db, kind) => db[config[kind].model].findUniqueOrThrow({ where: { id: 1 } });
@@ -13,7 +13,7 @@ export async function lockedSettings(tx, kind) {
 export const changeSettings = (db, session, kind, input, requestId) => inventoryTransaction(db, session, async (tx, actor) => {
   if (actor.role !== 'OWNER') reject(403);
   const c = config[kind], previous = await readSettings(tx, kind);
-  const values = Object.fromEntries(c.fields.map(k => [k, input[k]]));
+  const values = Object.fromEntries(c.fields.map(k => [k, input[k]??previous[k]]));
   const changed = await tx[c.model].updateMany({ where: { id: 1, version: input.version }, data: { ...values, version: { increment: 1 }, updatedById: actor.id } });
   if (!changed.count) return { status: 409, message: 'Настройки изменились. Обновите страницу.' };
   const result = await readSettings(tx, kind);

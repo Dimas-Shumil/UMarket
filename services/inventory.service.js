@@ -1,3 +1,4 @@
+import { transferSelection,openTransfer } from './transfer-policy.js';
 import { activeReservation, canReleaseReservation } from './reservation-policy.js';
 import { inventoryTransaction } from './admin-staff.service.js';
 import { reject } from './auth.service.js';
@@ -12,7 +13,7 @@ const employee = { firstName: true, lastName: true, user: { select: { email: tru
 const media = { orderBy: { position: 'asc' }, include: { asset: true } };
 const reservationSelect = { where: activeReservation, select: { id: true, paymentState: true }, take: 1 };
 const include = {
-  reservations: reservationSelect,
+  reservations: reservationSelect, transfers:transferSelection,
   branch: { select: branch },
   product: { select: { ...product, media } },
   receivedBy: { select: employee },
@@ -37,7 +38,7 @@ async function getItem(tx, actor, id) {
 }
 
 function available(item) {
-  return item.status === 'AT_BRANCH' && Boolean(item.branch?.active) && !item.reservations.length;
+  return item.status === 'AT_BRANCH' && Boolean(item.branch?.active) && !item.reservations.length && !item.transfers?.length;
 }
 
 function visible(item) {
@@ -49,7 +50,7 @@ function itemSummary(item) {
   const { id, sku, uin, condition, status, branch, priceKopecks, version, receivedAt } = item;
   const { media: _media, ...model } = item.product;
   return { id, sku, uin, condition, status, branch, priceKopecks: priceKopecks?.toString() ?? null, version, receivedAt,
-    product: model, reserved: item.reservations.length > 0, available: available(item), visible: visible(item) };
+    product: model, transfer:item.transfers?.[0]??null, reserved: item.reservations.length > 0, available: available(item), visible: visible(item) };
 }
 
 const characteristicNames = [
@@ -79,6 +80,7 @@ function detail(item, actor) {
         !item._count.prices && !item._count.cartLines) commands.push('delete');
   }
   if (item.reservations.length) { const priceAllowed = commands.includes('price') && canReleaseReservation(item.reservations[0].paymentState); commands.splice(0,commands.length,...(priceAllowed?['price']:[])); }
+  if(item.transfers?.length)commands.splice(0);
   return json({ ...itemSummary(item), ...characteristics(item), stones: item.stones.map(stone => ({
     id: stone.id, kind: stone.kind, quantity: stone.quantity, carats: stone.carats,
     cut: stone.cut, color: stone.color, clarity: stone.clarity, notes: stone.characteristics?.notes ?? null
@@ -94,9 +96,12 @@ export async function listItems(db, actor, { q, branchId, productId, condition, 
   const [total, rows] = await db.$transaction([
     db.item.count({ where }),
     db.item.findMany({ where, orderBy: [{ sku: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit,
-      include: { branch: { select: branch }, product: { select: product }, media, reservations: reservationSelect } })
+      include: { branch: { select: branch }, product: { select: product }, media, reservations: reservationSelect, transfers:transferSelection } })
   ], { isolationLevel: 'RepeatableRead' });
-  return { total, page, limit, rows: rows.map(itemSummary) };
+  const incomingWhere={...openTransfer,...(actor.role==='OWNER'?{}:{destinationBranch:itemScope(actor).branch}),...(branchId&&{destinationBranchId:branchId}),item:{...(productId&&{productId}),...(condition&&{condition}),...search}};
+  const [incomingTotal,incoming]=await db.$transaction([db.transfer.count({where:incomingWhere}),db.transfer.findMany({where:incomingWhere,take:20,orderBy:{expectedArrivalAt:'asc'},select:{id:true,status:true,expectedArrivalAt:true,sourceBranch:{select:{name:true}},destinationBranch:{select:{name:true}},item:{select:{sku:true,product:{select:{name:true}}}}}})]);
+  return { total, page, limit, rows: rows.map(itemSummary), incomingTotal, incoming };
+
 }
 
 export async function listItemProducts(db, { q, id }) {
@@ -118,7 +123,7 @@ export async function itemHistory(db, actor, id, { page, limit }) {
       select: { action: true, occurredAt: true, changes: true, actor: { select: employee } } });
     return { total, page, limit, rows: rows.map(({ action, occurredAt, changes, actor }) => ({
       action, occurredAt, employee: fullName(actor), before: changes?.before, after: changes?.after,
-      reservation: changes?.reservation, sale: changes?.sale, noChange: changes?.noChange, reason: changes?.reason, previousStatus: changes?.previousStatus, status: changes?.status
+      transfer:changes?.transfer, reservation: changes?.reservation, sale: changes?.sale, noChange: changes?.noChange, reason: changes?.reason, previousStatus: changes?.previousStatus, status: changes?.status
     })) };
   }, { isolationLevel: 'RepeatableRead' });
 }

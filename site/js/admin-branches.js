@@ -71,9 +71,9 @@ function open(b) {
     byId('employees').textContent = b.employees.map(e => [e.firstName,e.lastName].filter(Boolean).join(' ') || e.user.email).join(', ') || 'Нет назначений.';
     byId('manage').href = '/admin/employees?branchId=' + b.id;
     byId('toggle').textContent = b.active ? 'Отключить филиал' : 'Активировать филиал';
-    byId('toggle').disabled = b.active && b.pendingStock > 0;
+    byId('toggle').disabled = b.active && (b.pendingStock > 0 || b.pendingTransfers > 0);
     byId('remove').hidden = b.active; byId('remove').disabled = b.hasHistory;
-    byId('impact').textContent = b.active ? (b.pendingStock ? 'Отключение блокируют экземпляры: ' + b.pendingStock :
+    byId('impact').textContent = b.active ? (b.pendingTransfers ? 'Отключение блокируют перемещения: '+b.pendingTransfers : b.pendingStock ? 'Отключение блокируют экземпляры: ' + b.pendingStock :
       'При отключении будут сняты назначения: ' + b.employees.length) :
       'После активации сотрудников нужно назначить заново.' + (b.hasHistory ? ' Удаление недоступно: сохранена история филиала.' : '');
   }

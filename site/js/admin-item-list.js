@@ -79,7 +79,8 @@ export function mountItemList(host, { productId, branches, openItem, addItem }) 
   }));
   if (addItem) actions.append(button('Добавить экземпляр', addItem, ''));
   filters.append(queryLabel, branchLabel, conditionLabel, statusLabel);
-  host.replaceChildren(filters, actions, message, rows, pages);
+  const incoming=element('section',null,'panel');incoming.hidden=true;
+  host.replaceChildren(filters, actions, message, rows, pages,incoming);
   query.addEventListener('keydown', event => {
     if (event.key !== 'Enter') return;
     event.preventDefault();
@@ -116,9 +117,11 @@ export function mountItemList(host, { productId, branches, openItem, addItem }) 
         row.append(element('strong', name),
           element('span', [conditions[item.condition], item.branch?.name || 'Без филиала', item.uin && 'УИН ' + item.uin].filter(Boolean).join(' · ')),
           element('span', [itemStatuses[item.status], item.priceKopecks ? money(item.priceKopecks) : 'Без цены',
-            item.reserved ? 'Зарезервирован' : item.visible ? 'На сайте' : item.available ? 'Скрыт на сайте' : null].filter(Boolean).join(' · ')));
+            item.transfer ? 'Перемещение' : item.reserved ? 'Зарезервирован' : item.visible ? 'На сайте' : item.available ? 'Скрыт на сайте' : null].filter(Boolean).join(' · ')));
         rows.append(row);
       }
+      incoming.replaceChildren();incoming.hidden=!result.incomingTotal;
+      if(result.incomingTotal){incoming.append(element('h3','Ожидаемые поступления — не в наличии ('+result.incomingTotal+')'));for(const t of result.incoming){const a=link(t.item.product.name+' · '+t.item.sku,'/admin/transfers?id='+encodeURIComponent(t.id),'branch-button');a.append(element('span',t.sourceBranch.name+' → '+t.destinationBranch.name+' · '+new Date(t.expectedArrivalAt).toLocaleString('ru-RU')));incoming.append(a);}incoming.append(link('Все перемещения','/admin/transfers'));}
       message.textContent = result.total ? '' : 'Экземпляры не найдены.';
       resultPage.textContent = 'Страница ' + page + ' · Всего ' + result.total;
       pages.hidden = result.total <= result.limit;
@@ -128,7 +131,7 @@ export function mountItemList(host, { productId, branches, openItem, addItem }) 
       if (disposed || token !== revision) return;
       if (error.status === 401) return goLogin();
       message.textContent = error.message;
-      rows.replaceChildren();
+      rows.replaceChildren();incoming.hidden=true;
       pages.hidden = true;
     }
   }

@@ -23,7 +23,7 @@
     "scss:watch": "sass --watch --no-source-map --style=compressed site/scss/main.scss:site/css/main.min.css site/scss/cart.scss:site/css/cart.min.css site/scss/checkout.scss:site/css/checkout.min.css site/scss/account.scss:site/css/account.min.css site/scss/auth.scss:site/css/auth.min.css site/scss/information.scss:site/css/information.min.css site/scss/admin.scss:site/css/admin.min.css",
     "css:watch": "npm run scss:watch",
     "check": "node scripts/check.mjs",
-    "test": "node --test tests/health-handler.test.mjs tests/health.test.mjs tests/core.test.mjs tests/database.test.mjs tests/catalog.test.mjs tests/shopping.test.mjs tests/checkout.test.mjs tests/checkout-route.test.mjs tests/checkout-security.test.mjs tests/account-ui.test.mjs tests/account-routes.test.mjs tests/information-ui.test.mjs tests/information-routes.test.mjs tests/auth.test.mjs tests/mail-config.test.mjs tests/catalog-public.test.mjs tests/shopping-import.test.mjs tests/admin-routes.test.mjs tests/admin-policy.test.mjs tests/admin-employees-ui.test.mjs tests/admin-employees.test.mjs tests/branches.test.mjs tests/admin-catalog-policy.test.mjs tests/admin-catalog.test.mjs tests/media.test.mjs tests/media-processing.test.mjs tests/reservation-policy.test.mjs tests/sales-policy.test.mjs tests/admin-trade-ui.test.mjs",
+    "test": "node --test tests/health-handler.test.mjs tests/health.test.mjs tests/core.test.mjs tests/database.test.mjs tests/catalog.test.mjs tests/shopping.test.mjs tests/checkout.test.mjs tests/checkout-route.test.mjs tests/checkout-security.test.mjs tests/account-ui.test.mjs tests/account-routes.test.mjs tests/information-ui.test.mjs tests/information-routes.test.mjs tests/auth.test.mjs tests/mail-config.test.mjs tests/catalog-public.test.mjs tests/shopping-import.test.mjs tests/admin-routes.test.mjs tests/admin-policy.test.mjs tests/admin-employees-ui.test.mjs tests/admin-employees.test.mjs tests/branches.test.mjs tests/admin-catalog-policy.test.mjs tests/admin-catalog.test.mjs tests/media.test.mjs tests/media-processing.test.mjs tests/reservation-policy.test.mjs tests/sales-policy.test.mjs tests/admin-trade-ui.test.mjs tests/transfers.test.mjs",
     "test:db": "node scripts/test-db.mjs",
     "security:audit": "npm audit",
     "pretest": "npm run scss",
@@ -31,7 +31,8 @@
     "auth:local": "node scripts/auth-local.mjs",
     "seed:catalog:local": "node scripts/seed-catalog-local.mjs",
     "owner:create": "node prisma/create-owner.js",
-    "media:cleanup": "node scripts/media-cleanup.mjs"
+    "media:cleanup": "node scripts/media-cleanup.mjs",
+    "transfers:preflight": "node scripts/transfer-preflight.mjs"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.0",

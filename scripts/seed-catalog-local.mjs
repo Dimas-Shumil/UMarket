@@ -55,7 +55,7 @@ async function seed(prisma) {
     let count = 0;
     for (const sample of samplesWithAssets) {
       // Do not fabricate sales in the working database. Existing historical SOLD fixtures are retained.
-      if (sample.items.some(item => item.status === 'SOLD')) continue;
+      if (sample.items.some(item => ['SOLD','IN_TRANSIT'].includes(item.status))) continue;
       if (await tx.product.findUnique({ where: { slug: sample.slug }, select: { id: true } })) continue;
       const [categorySlug, categoryName] = sample.category, [collectionSlug, collectionName] = sample.collection;
       await tx.category.createMany({ data: { slug: categorySlug, name: categoryName }, skipDuplicates: true });

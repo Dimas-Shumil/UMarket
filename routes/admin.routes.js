@@ -1,3 +1,4 @@
+import { attachTransfers } from './admin-transfers.routes.js';
 import { attachSales } from './admin-sales.routes.js';
 import { attachTradeSettings } from './admin-settings.routes.js';
 import { attachReservations } from './admin-reservations.routes.js';
@@ -27,6 +28,7 @@ const sections = [
   { path: '/products', page: 'products', label: 'Изделия', ownerOnly: true },
   { path: '/inventory', page: 'inventory', label: 'Товарный учёт' },
   { path: '/reservations', page: 'reservations', label: 'Резервы' },
+  { path: '/transfers', page: 'transfers', label: 'Перемещения' },
   { path: '/sales', page: 'sales', label: 'Продажи' },
   { path: '/settings', page: 'settings', label: 'Настройки', ownerOnly: true },
 ];
@@ -68,6 +70,7 @@ export function adminRoutes(db, security, env) {
   const media = env.NODE_ENV === 'test' && !env.UPLOADS_DIR ? null : attachMedia(api, db, guard, env);
   attachItems(api, db, guard, media);
   attachReservations(api, db, guard, security);
+  attachTransfers(api,db,guard,media);
   attachSales(api, db, guard, security);
   attachTradeSettings(api, db, guard);
   const sectionPage = ({ path, page, ownerOnly }) => async (req, res) => {

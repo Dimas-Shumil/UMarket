@@ -13,6 +13,7 @@ export function itemScope(employee) {
 }
 
 export function requireItemAction(item, employee, action) {
+  if(item.transfers?.length)conflict('Экземпляр заблокирован перемещением.');
   if (item.reservations?.length && !(action === 'price' && employee.role !== 'STAFF' && canReleaseReservation(item.reservations[0].paymentState))) conflict('Экземпляр зарезервирован. Сначала завершите резерв.');
   if (action === 'delete' && employee.role !== 'OWNER') reject(403);
   if (employee.role === 'STAFF' && !(

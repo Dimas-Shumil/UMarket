@@ -50,9 +50,10 @@ async function detail(tx, employee, id) {
   const { usage, _count, assignments, ...base } = record;
   const counts = await tx.item.groupBy({ by:['status'], where:{ branchId:id }, _count:{ _all:true } });
   const stock = Object.fromEntries(counts.map(x => [x.status, x._count._all]));
+  const pendingTransfers=await tx.transfer.count({where:{status:{in:['REQUESTED','READY','IN_TRANSIT','RETURNING']},OR:[{sourceBranchId:id},{destinationBranchId:id}]}});
   const pendingStock = openStatuses.reduce((sum, status) => sum + (stock[status] || 0), 0);
-  return { ...format(base), stock, pendingStock, employees:assignments.map(a => a.employee),
-    hasHistory:Boolean(usage || _count.media || _count.auditEvents || counts.length || assignments.length) };
+  return { ...format(base), stock, pendingStock, pendingTransfers, employees:assignments.map(a => a.employee),
+    hasHistory:Boolean(usage || pendingTransfers || _count.media || _count.auditEvents || counts.length || assignments.length) };
 }
 export const branchDetail = (db, employee, id) => db.$transaction(tx => detail(tx, employee, id), { isolationLevel:'RepeatableRead' });
 
@@ -105,6 +106,7 @@ export function changeBranch(db, session, action, id, input, requestId) {
     } else {
       const active = action === 'ACTIVATED';
       if (before.active === active) throw new BranchConflict('Филиал уже в выбранном состоянии.');
+      if(!active && before.pendingTransfers)throw new BranchConflict('Филиал участвует в незавершённых перемещениях.');
       if (!active && before.pendingStock) throw new BranchConflict('Остались незавершённые экземпляры: ' + before.pendingStock + '. Проверьте остатки в карточке.');
       if (!active && before.employees.length) {
         changes.removedEmployeeIds = before.employees.map(e => e.id);

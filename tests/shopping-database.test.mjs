@@ -1,4 +1,4 @@
-import { sellFixture } from './helpers/trade-fixture.mjs';
+import { sellFixture,transitFixture,receiveFixture } from './helpers/trade-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -72,9 +72,9 @@ test('05.5: guests, concurrent merge, item identity, availability, import receip
   const line=merged.cart.find(row=>row.key==='SKU-B'), item={sku:'SKU-B'};
   await db.item.update({where:item,data:{priceKopecks:8000050}});
   assert.equal((await get(second)).total,'14900050');
-  await db.item.update({where:item,data:{status:'IN_TRANSIT'}});
+  const moving=await db.$transaction(tx=>transitFixture(tx,item,branches[0].id));
   assert.equal((await get(a)).cart.find(row=>row.id===line.id).reason,'В перемещении');
-  await db.item.update({where:item,data:{status:'AT_BRANCH',branchId:branches[0].id}});
+  await db.$transaction(tx=>receiveFixture(tx,moving));
   assert.deepEqual((await get(a)).cart.find(row=>row.id===line.id).product.branches,[branches[0].code]);
   await db.$transaction(tx=>sellFixture(tx,item));
   assert.equal((await get(a)).total,'6900000');

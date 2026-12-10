@@ -1,3 +1,4 @@
+import { openTransfer, auditTransfer } from './transfer-policy.js';
 import { randomUUID } from 'node:crypto';
 import { equal } from '../config/auth.js';
 import { lockedSettings } from './trade-settings.service.js';
@@ -94,8 +95,13 @@ export async function verifyReservationCode(tx, row, code, security, time) {
 async function releaseLocked(tx, reservation, status, actorId, requestId) {
   if (reservation.status !== 'ACTIVE') return status === 'CANCELLED' && reservation.status === 'COMPLETED' ? denied('Резерв завершён продажей.') : ok(dto(reservation));
   if (!canReleaseReservation(reservation.paymentState)) return denied('Освобождение заблокировано: статус оплаты небезопасен.');
+  if(status==='EXPIRED' && await tx.transfer.findFirst({where:{itemId:reservation.itemId,...openTransfer},select:{id:true}})) return ok(dto(reservation));
   const time = await now(tx);
   if (status === 'EXPIRED' && reservation.expiresAt > time) return ok(dto(reservation));
+  if(status==='CANCELLED'){
+    const t=await tx.transfer.findFirst({where:{reservationId:reservation.id,status:{in:['REQUESTED','READY']}}});
+    if(t){const updated=await tx.transfer.update({where:{id:t.id},data:{status:'CANCELLED',cancelledAt:time,cancelledById:actorId,version:{increment:1}}});await auditTransfer(tx,updated,actorId,requestId,'TRANSFER_CANCEL',t,'Отмена связанного резерва',reservation);}
+  }
   const result = await tx.reservation.updateMany({ where: { id: reservation.id, status: 'ACTIVE',
     paymentState: { in: [...safeReleasePaymentStates] }, ...(status === 'EXPIRED' && { expiresAt: { lte: time } }) },
     data: { status, releasedAt: time } });
@@ -104,6 +110,8 @@ async function releaseLocked(tx, reservation, status, actorId, requestId) {
   await record(tx, row, 'RESERVATION_' + status, actorId, requestId);
   return ok(dto(row));
 }
+
+export const expireLocked=(tx,row,actorId,requestId)=>releaseLocked(tx,row,'EXPIRED',actorId,requestId);
 
 export async function cancelInTransaction(tx, actor, { reservationId, operationId }, requestId) {
   authorize(actor);
@@ -138,7 +146,7 @@ export function expireReservation(db, id) {
 export async function expireDueReservations(db, limit = 100) {
   const cutoff = await now(db);
   const rows = await db.reservation.findMany({ where: { status: 'ACTIVE', expiresAt: { lte: cutoff },
-    paymentState: { in: [...safeReleasePaymentStates] } }, orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
+    paymentState: { in: [...safeReleasePaymentStates] }, item:{transfers:{none:openTransfer}} }, orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
     take: limit, select: { id: true } });
   for (const { id } of rows) await expireReservation(db, id);
 }
@@ -163,6 +171,7 @@ export const editReservation = (db, session, input, requestId, security, action)
   const outcome = await operation(tx,actor,input.operationId,{action,reservationId:input.reservationId,...fingerprint},async()=>{
     const row=await tx.reservation.findUniqueOrThrow({where:{id:input.reservationId}}), time=await now(tx);
     if (row.status!=='ACTIVE' || row.expiresAt<=time || !canReleaseReservation(row.paymentState)) return denied('Резерв недоступен для изменения.');
+    if(await tx.transfer.findFirst({where:{itemId:row.itemId,...openTransfer},select:{id:true}}))return denied('Срок и данные резерва заблокированы перемещением.');
     let data;
     if(action==='IDENTIFY') {
       if(row.codeDigest || row.reservedPriceKopecks!==null) return denied('Покупатель уже идентифицирован.');
@@ -182,7 +191,7 @@ export const editReservation = (db, session, input, requestId, security, action)
 // Recover only for the employee who actually issued the code. A read-only list
 // never includes it, and recovery is CSRF-protected and audited.
 export async function codeIssuer(tx, row) {
-  const identified=await tx.auditEvent.findFirst({where:{objectType:'Item',objectId:row.itemId,branchId:row.branchId,action:'RESERVATION_IDENTIFIED',changes:{path:['reservation','id'],equals:row.id}},select:{actorId:true}});
+  const identified=await tx.auditEvent.findFirst({where:{objectType:'Item',objectId:row.itemId,action:'RESERVATION_IDENTIFIED',changes:{path:['reservation','id'],equals:row.id}},select:{actorId:true}});
   return identified ? identified.actorId : row.createdById;
 }
 export const recoverReservationCode=(db,session,id,requestId,security)=>inventoryTransaction(db,session,async(tx,actor)=>{

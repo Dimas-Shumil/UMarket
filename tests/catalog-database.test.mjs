@@ -1,4 +1,4 @@
-import { sellFixture } from './helpers/trade-fixture.mjs';
+import { sellFixture,transitFixture } from './helpers/trade-fixture.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -63,7 +63,7 @@ test('05.4: public catalog and item availability on PostgreSQL', async () => {
           condition: 'USED', sizeValue: '17.5', sizeUnit: 'мм', uin: token,
           stones: { create: { kind: 'Изумруд', carats: '0.5', characteristics: { privateNote: 'internal' } } },
         });
-        await item(ring, 'transit', secondBranch.id, 100000n, { status: 'IN_TRANSIT' });
+        const transit=await item(ring,'transit',secondBranch.id,100000n);await transitFixture(tx,{id:transit.id},firstBranch.id);
         await item(related, 'related', firstBranch.id, null);
         const soldItem = await item(sold, 'sold', firstBranch.id, 100000n);
         await sellFixture(tx,{id:soldItem.id});

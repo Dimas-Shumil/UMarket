@@ -1,5 +1,6 @@
 import { activeReservation } from './reservation-policy.js';
 import { active } from './account-session.service.js';
+import { transferSelection } from './transfer-policy.js';
 import { productSelect, itemSelect, publicStock, project, branchDto, representative, publishedProduct } from './catalog.service.js';
 
 function deny(status) { throw Object.assign(new Error('Shopping request rejected'), { status }); }
@@ -45,7 +46,7 @@ export async function snapshot(tx, session) {
     favorites: { orderBy, include: { product: { select: { ...productSelect, status: true,
       items: { where: publicStock, select: itemSelect } } } } },
     cart: { orderBy, include: { item: { select: { ...itemSelect, status: true,
-      reservations: { where: activeReservation, select: { id: true }, take: 1 },
+      reservations: { where: activeReservation, select: { id: true }, take: 1 }, transfers:transferSelection,
       branch: { select: { publicSlug: true, name: true, address: true, city: true, active: true } },
       product: { select: { ...productSelect, status: true } } } } } },
   } });
@@ -60,9 +61,11 @@ export async function snapshot(tx, session) {
   for (const { id, item } of list.cart) {
     const published = item.product.status === 'PUBLISHED' && item.product.category.status === 'PUBLISHED';
     const held = item.reservations.length > 0;
-    const atBranch = published && !held && item.status === 'AT_BRANCH' && item.branch?.active;
+    const moving = !!item.transfers?.length;
+    const atBranch = published && !held && !moving && item.status === 'AT_BRANCH' && item.branch?.active;
     let reason = 'Экземпляр недоступен';
     if (!published) reason = 'Изделие больше недоступно';
+    else if (moving) reason = 'В перемещении';
     else if (held) reason = 'Экземпляр зарезервирован';
     else if (item.status === 'SOLD') reason = 'Продано';
     else if (item.status === 'IN_TRANSIT') reason = 'В перемещении';

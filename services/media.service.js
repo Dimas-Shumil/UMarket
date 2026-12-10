@@ -1,3 +1,5 @@
+import { candidateWhere,transferScope } from './transfer-read.service.js';
+import { transferSelection } from './transfer-policy.js';
 import { activeReservation } from './reservation-policy.js';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -25,7 +27,7 @@ async function selected(tx, actor, kind, id, write = false) {
   const row = await tx[config.model].findFirst({
     where: { id, ...(item && itemScope(actor)) },
     include: { media: { orderBy: [{ position: 'asc' }, { id: 'asc' }], include: { asset: true } },
-      ...(item && { reservations: { where: activeReservation, select: { id: true }, take: 1 }, branch: { select: { active: true } }, product: { select: { status: true } } }) }
+      ...(item && { transfers:transferSelection, reservations: { where: activeReservation, select: { id: true }, take: 1 }, branch: { select: { active: true } }, product: { select: { status: true } } }) }
   });
   if (!row) reject(404);
   if (write && item) requireItemAction(row, actor, 'media');
@@ -132,5 +134,14 @@ export function createMediaService(db,env){
     if(!a||a.objectKey!==assetKey(assetId))reject(404);
     return storage.file(assetId,variant).catch(()=>reject(404));
   });}
-  return {storage,get,authorizeUpload,upload,save,cancel,preview,publicFile,tradePhoto};
+  async function transferPhoto(session,kind,id,assetId,variant){return inventoryTransaction(db,session,async(tx,actor)=>{
+    let item;
+    if(kind==='transfer'){
+      const t=await tx.transfer.findFirst({where:{id,...transferScope(actor)},select:{item:{select:{id:true,condition:true,productId:true}}}});item=t?.item;
+    }else item=await tx.item.findFirst({where:{id,...await candidateWhere(tx,actor)},select:{id:true,condition:true,productId:true}});
+    if(!item)reject(404);
+    const a=await tx.asset.findFirst({where:{id:assetId,storageKind:'UPLOAD',state:'READY',mimeType:'image/webp',OR:[{itemMediaLinks:{some:{itemId:item.id,kind:'photo'}}},...(item.condition==='NEW'?[{productMediaLinks:{some:{productId:item.productId,kind:'photo'}}}]:[])]}});
+    if(!a||a.objectKey!==assetKey(assetId))reject(404);return storage.file(assetId,variant).catch(()=>reject(404));
+  });}
+  return {storage,get,authorizeUpload,upload,save,cancel,preview,publicFile,tradePhoto,transferPhoto};
 }

@@ -1,3 +1,4 @@
+import { transferSelection } from './transfer-policy.js';
 import { inventoryTransaction } from './admin-staff.service.js';
 import { reject } from './auth.service.js';
 import { scopedItem, operation, now, denied, dto, verifyReservationCode } from './reservation.service.js';
@@ -10,8 +11,8 @@ export async function sellInTransaction(tx, actor, input, requestId, security) {
   const { confirmationCode, operationId, ...normalized } = input;
   const fingerprint = {action:'SALE', ...normalized, ...(confirmationCode && {proof:security.digest('sale-proof-v1',confirmationCode)})};
   return operation(tx, actor, operationId, fingerprint, async()=>{
-    const item=await tx.item.findUniqueOrThrow({where:{id:input.itemId},include:{branch:true,product:true,stones:true,reservations:{where:{status:'ACTIVE'}}}});
-    if(item.status!=='AT_BRANCH'||!item.branch?.active||item.product.status==='ARCHIVED'||item.priceKopecks===null||item.priceKopecks<=0n||item.currency!=='RUB') return denied('Экземпляр недоступен для продажи.');
+    const item=await tx.item.findUniqueOrThrow({where:{id:input.itemId},include:{branch:true,product:true,stones:true,transfers:transferSelection,reservations:{where:{status:'ACTIVE'}}}});
+    if(item.transfers.length||item.status!=='AT_BRANCH'||!item.branch?.active||item.product.status==='ARCHIVED'||item.priceKopecks===null||item.priceKopecks<=0n||item.currency!=='RUB') return denied('Экземпляр недоступен для продажи.');
     const reservation=item.reservations[0];
     const settings=await lockedSettings(tx,'sales');
     const time=await now(tx);
