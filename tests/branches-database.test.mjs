@@ -1,3 +1,4 @@
+import { sellFixture } from './helpers/trade-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -5,6 +6,7 @@ import { once } from 'node:events';
 import { readFile, readdir } from 'node:fs/promises';
 import pg from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { createDatabaseConfig } from '../config/database.js';
 import { PrismaClient } from '../generated/prisma/client.ts';
 import { createApp } from '../app.js';
 import { loadEnv } from '../config/env.js';
@@ -19,7 +21,7 @@ test('06.3: directory migration, access, history, atomic mutations and concurren
   const client = new pg.Client({ connectionString:env.DATABASE_URL });
   await client.connect(); await client.query('CREATE SCHEMA ' + schema);
   await client.query('SET search_path TO ' + schema);
-  const db = new PrismaClient({ adapter:new PrismaPg({ connectionString:env.DATABASE_URL, options:'-c search_path=' + schema }, { schema }) });
+  const db = new PrismaClient({ adapter:new PrismaPg(createDatabaseConfig(env, schema), { schema }) });
   let server;
   t.after(async () => {
     if (server) await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
@@ -104,7 +106,7 @@ test('06.3: directory migration, access, history, atomic mutations and concurren
   } finally { await client.query('COMMIT'); }
   assert.ok(waiting, 'branch action must wait for uncommitted stock');
   assert.equal((await disabling).status,409);
-  await db.item.update({ where:{id:itemId},data:{status:'SOLD'} });
+  await db.$transaction(tx=>sellFixture(tx,{id:itemId},owner.employee));
   const off = await json(api(path+'/disable','POST',owner,{version:2})); assert.equal(off.active,false); assert.deepEqual(off.employees,[]);
   for (const who of [staff,manager]) { assert.equal((await api(path,'GET',who)).status,404); assert.equal((await assign(who)).status,400); }
   await assert.rejects(db.item.update({where:{id:itemId},data:{status:'INSPECTION'}}));

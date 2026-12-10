@@ -8,6 +8,7 @@ import path from 'node:path';
 import pg from 'pg';
 import sharp from 'sharp';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { createDatabaseConfig } from '../config/database.js';
 import { PrismaClient } from '../generated/prisma/client.ts';
 import { createApp } from '../app.js';
 import { security } from '../config/auth.js';
@@ -41,7 +42,7 @@ test('06.6: branch-scoped intake, price history, galleries, availability and ret
   for (const { name } of dirs.sort((left, right) => left.name.localeCompare(right.name))) {
     await client.query(await readFile(new URL(name + '/migration.sql', migrations), 'utf8'));
   }
-  const adapter = new PrismaPg({ connectionString: env.DATABASE_URL, options: '-c search_path=' + schema }, { schema });
+  const adapter = new PrismaPg(createDatabaseConfig(env, schema), { schema });
   db = new PrismaClient({ adapter });
   const crypt = security('cd'.repeat(32));
   server = createApp({ env, probe: async () => 1, rateLimitOptions: { limit: 500 },

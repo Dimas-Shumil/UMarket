@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { readFile,readdir } from 'node:fs/promises';
 import pg from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { createDatabaseConfig } from '../config/database.js';
 import { PrismaClient } from '../generated/prisma/client.ts';
 import { createApp } from '../app.js';
 import { loadEnv } from '../config/env.js';
@@ -19,7 +20,7 @@ test('06.4: migrations, authorization, catalog lifecycle, visibility, shopping a
  assert.equal(process.env.NODE_ENV,'test');
  const env=loadEnv(),schema='catalog64_'+randomUUID().replaceAll('-',''),client=new pg.Client({connectionString:env.DATABASE_URL});
  await client.connect();await client.query('CREATE SCHEMA '+schema);await client.query('SET search_path TO '+schema);
- const db=new PrismaClient({adapter:new PrismaPg({connectionString:env.DATABASE_URL,options:'-c search_path='+schema},{schema})});
+ const db=new PrismaClient({adapter:new PrismaPg(createDatabaseConfig(env, schema),{schema})});
  let server;
  t.after(async()=>{if(server)await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});await db.$disconnect();await client.query('DROP SCHEMA '+schema+' CASCADE');await client.end();});
  const dir=new URL('../prisma/migrations/',import.meta.url), legacyCategory=randomUUID(),legacyProduct=randomUUID();

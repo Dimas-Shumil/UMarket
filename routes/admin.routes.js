@@ -1,3 +1,5 @@
+import { attachSales } from './admin-sales.routes.js';
+import { attachTradeSettings } from './admin-settings.routes.js';
 import { attachReservations } from './admin-reservations.routes.js';
 import { attachItems } from './admin-items.routes.js';
 import { attachMedia } from './admin-media.routes.js';
@@ -24,6 +26,9 @@ const sections = [
   { path: '/collections', page: 'collections', label: 'Коллекции', ownerOnly: true },
   { path: '/products', page: 'products', label: 'Изделия', ownerOnly: true },
   { path: '/inventory', page: 'inventory', label: 'Товарный учёт' },
+  { path: '/reservations', page: 'reservations', label: 'Резервы' },
+  { path: '/sales', page: 'sales', label: 'Продажи' },
+  { path: '/settings', page: 'settings', label: 'Настройки', ownerOnly: true },
 ];
 
 function navigation(activePath, isOwner) {
@@ -62,7 +67,9 @@ export function adminRoutes(db, security, env) {
   attachCatalog(api, db, guard);
   const media = env.NODE_ENV === 'test' && !env.UPLOADS_DIR ? null : attachMedia(api, db, guard, env);
   attachItems(api, db, guard, media);
-  attachReservations(api, db, guard);
+  attachReservations(api, db, guard, security);
+  attachSales(api, db, guard, security);
+  attachTradeSettings(api, db, guard);
   const sectionPage = ({ path, page, ownerOnly }) => async (req, res) => {
     const employee = await guard.employee(req);
     if (!employee) { guard.clear(res); return res.redirect('/admin/login'); }

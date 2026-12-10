@@ -29,7 +29,8 @@ const historyLabels = {
   ITEM_ARCHIVE: 'Архивирован', ITEM_RESTORE: 'Возвращён на проверку',
   ITEM_MEDIA_UPDATED: 'Обновлена галерея', MEDIA_UPLOADED: 'Загружено фото',
   MEDIA_UPLOAD_CANCELLED: 'Отменена загрузка фото',
-  RESERVATION_CREATED: 'Создан резерв', RESERVATION_CANCELLED: 'Резерв отменён', RESERVATION_EXPIRED: 'Срок резерва истёк'
+  RESERVATION_CREATED: 'Создан резерв', RESERVATION_CANCELLED: 'Резерв отменён', RESERVATION_EXPIRED: 'Срок резерва истёк', RESERVATION_EXTENDED: 'Резерв продлён',
+  RESERVATION_IDENTIFIED: 'Покупатель подтверждён', RESERVATION_COMPLETED: 'Резерв завершён продажей', OFFLINE_SALE_CREATED: 'Офлайн-продажа'
 };
 let me, branches, list, current, draftId, baseline, priceBaseline, operation, modelTimer;
 let requestRevision = 0;
@@ -237,6 +238,14 @@ function display(item) {
   for (const action of actions) {
     $('item-commands').append(button(actionLabels[action], () => void runCommand(action), action === 'delete' ? 'danger-button' : 'subtle'));
   }
+  if (item?.status === 'AT_BRANCH') {
+    $('item-actions').hidden = false;
+    const route = document.createElement('a');
+    route.href = item.reserved ? '/admin/reservations?q=' + encodeURIComponent(item.sku) : '/admin/sales?q=' + encodeURIComponent(item.sku);
+    route.textContent = item.reserved ? 'Резерв экземпляра' : 'Оформить продажу';
+    $('item-commands').append(route);
+    if (!item.reserved) { const reserveLink = document.createElement('a'); reserveLink.href='/admin/reservations?candidate=1&q='+encodeURIComponent(item.sku); reserveLink.textContent='Создать резерв'; $('item-commands').append(reserveLink); }
+  }
   baseline = JSON.stringify(formValues());
   media.reset(item);
   showMeta();
@@ -367,7 +376,7 @@ async function loadHistory(reset = false) {
         const r = event.reservation;
         const purpose = { PURCHASE: 'Покупка', FITTING: 'Примерка', PICKUP: 'Самовывоз' }[r.purpose];
         row.append(element('p', [purpose, 'До ' + new Date(r.expiresAt).toLocaleString('ru-RU'), r.id].filter(Boolean).join(' · ')));
-      } else if (event.noChange) row.append(element('p', 'Значения не менялись.'));
+      } else if (event.sale) { row.append(element('p', 'Продажа ' + event.sale.id + ' · ' + money(event.sale.priceKopecks))); const a = element('a', 'Карточка продажи'); a.href='/admin/sales?id='+encodeURIComponent(event.sale.id); row.append(a); } else if (event.noChange) row.append(element('p', 'Значения не менялись.'));
       else if (event.action === 'ITEM_EDIT') {
         for (const key of Object.keys(labels)) {
           if (JSON.stringify(event.before?.[key]) !== JSON.stringify(event.after?.[key])) {

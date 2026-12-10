@@ -125,5 +125,12 @@ export function createMediaService(db,env){
     return storage.file(assetId,variant).catch(()=>reject(404));
   });}
   async function publicFile(id,variant){const a=await db.asset.findFirst({where:publicAssetWhere(id)});if(!a||a.objectKey!==assetKey(id))reject(404);return storage.file(id,variant).catch(()=>reject(404));}
-  return {storage,get,authorizeUpload,upload,save,cancel,preview,publicFile};
+  async function tradePhoto(session,id,assetId,variant){return inventoryTransaction(db,session,async(tx,actor)=>{
+    const item=await tx.item.findFirst({where:{id,...itemScope(actor)},select:{id:true,condition:true,productId:true}});
+    if(!item)reject(404);
+    const a=await tx.asset.findFirst({where:{id:assetId,storageKind:'UPLOAD',state:'READY',mimeType:'image/webp',OR:[{itemMediaLinks:{some:{itemId:id,kind:'photo'}}},...(item.condition==='NEW'?[{productMediaLinks:{some:{productId:item.productId,kind:'photo'}}}]:[])]}});
+    if(!a||a.objectKey!==assetKey(assetId))reject(404);
+    return storage.file(assetId,variant).catch(()=>reject(404));
+  });}
+  return {storage,get,authorizeUpload,upload,save,cancel,preview,publicFile,tradePhoto};
 }

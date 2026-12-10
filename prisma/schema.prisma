@@ -121,6 +121,9 @@ model Employee {
   auditEvents  AuditEvent[]
   reservations Reservation[]
   reservationOperations ReservationOperation[]
+  offlineSales OfflineSale[]
+  reservationSettings ReservationSettings[]
+  salesSettings SalesSettings[]
 
   @@unique([userId])
 }
@@ -150,6 +153,7 @@ model Branch {
   media       BranchMedia[]
   auditEvents AuditEvent[]
   reservations Reservation[]
+  offlineSales OfflineSale[]
 }
 
 model BranchUsage {
@@ -385,6 +389,7 @@ model Item {
   documents            ItemDocument[]
   cartLines            CartLine[]
   reservations         Reservation[]
+  offlineSale          OfflineSale?
 
   @@index([productId, status])
   @@index([branchId, status])
@@ -598,6 +603,7 @@ enum ReservationStatus {
   ACTIVE
   CANCELLED
   EXPIRED
+  COMPLETED
 }
 
 enum ReservationPaymentState {
@@ -623,6 +629,16 @@ model Reservation {
   expiresAt    DateTime                @db.Timestamptz(3)
   releasedAt   DateTime?               @db.Timestamptz(3)
 
+  reservedPriceKopecks BigInt?
+  customerName String?
+  customerPhone String?
+  codeDigest String?
+  failedAttempts Int @default(0)
+  blockedUntil DateTime? @db.Timestamptz(3)
+  policyVersion Int?
+  extensionCount Int @default(0)
+  offlineSale OfflineSale?
+
   // PostgreSQL also enforces a partial unique index on itemId WHERE status = ACTIVE.
   @@index([itemId, status])
   @@index([status, expiresAt])
@@ -636,4 +652,57 @@ model ReservationOperation {
   input     Json
   outcome   Json
   createdAt DateTime @default(now()) @db.Timestamptz(3)
+  offlineSale OfflineSale?
+}
+
+
+enum OfflinePaymentMethod {
+  CASH
+  CARD
+}
+
+model OfflineSale {
+  id String @id @default(uuid()) @db.Uuid
+  itemId String @unique @db.Uuid
+  item Item @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  branchId String @db.Uuid
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  employeeId String @db.Uuid
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  reservationId String? @unique @db.Uuid
+  reservation Reservation? @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  operationId String @unique @db.Uuid
+  operation ReservationOperation @relation(fields: [operationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  catalogPriceKopecks BigInt
+  originalPriceKopecks BigInt
+  discountKopecks BigInt
+  priceKopecks BigInt
+  discountReason String?
+  discountLimitSnapshot Int?
+  currency String @default("RUB") @db.Char(3)
+  paymentMethod OfflinePaymentMethod
+  soldAt DateTime @default(now()) @db.Timestamptz(3)
+  snapshot Json
+  @@index([branchId, soldAt])
+}
+
+model ReservationSettings {
+  id Int @id @default(1)
+  purchaseHours Int @default(2)
+  fittingHours Int @default(24)
+  pickupHours Int @default(48)
+  version Int @default(1)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  updatedById String? @db.Uuid
+  updatedBy Employee? @relation(fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+}
+
+model SalesSettings {
+  id Int @id @default(1)
+  staffDiscountLimitBps Int @default(500)
+  managerDiscountLimitBps Int @default(1500)
+  version Int @default(1)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  updatedById String? @db.Uuid
+  updatedBy Employee? @relation(fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
 }

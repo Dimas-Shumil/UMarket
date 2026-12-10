@@ -26,6 +26,10 @@ export function attachMedia(api,db,guard,env){
     api.delete(base+'/uploads/:assetId',...auth,guard.requireCsrf,wrap(async(req,res)=>{await service.cancel(req.adminSession,kind,id(req.params.catalogId),id(req.params.assetId),req.id);res.sendStatus(204);}));
     api.get(base+'/preview/:assetId/:variant.webp',...auth,wrap(async(req,res)=>{const file=await service.preview(req.adminSession,kind,id(req.params.catalogId),id(req.params.assetId),variant(req.params.variant));res.set('Cache-Control','no-store').type('image/webp').sendFile(file,{cacheControl:false});}));
   }
+  api.get('/items/:catalogId/trade-photo/:assetId/:variant.webp',guard.requireEmployee,wrap(async(req,res)=>{
+    const file=await service.tradePhoto(req.adminSession,id(req.params.catalogId),id(req.params.assetId),variant(req.params.variant));
+    res.set('Cache-Control','no-store').type('image/webp').sendFile(file,{cacheControl:false});
+  }));
   return service;
 }
 export function attachPublicMedia(app,service){app.get('/media/:assetId/:variant.webp',async(req,res)=>{const file=await service.publicFile(id(req.params.assetId),variant(req.params.variant));res.set('Cache-Control','public, max-age=0, must-revalidate').type('image/webp').sendFile(file,{cacheControl:false});});}

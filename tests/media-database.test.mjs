@@ -8,6 +8,7 @@ import path from 'node:path';
 import pg from 'pg';
 import sharp from 'sharp';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { createDatabaseConfig } from '../config/database.js';
 import { PrismaClient } from '../generated/prisma/client.ts';
 import { createApp } from '../app.js';
 import { loadEnv } from '../config/env.js';
@@ -27,7 +28,7 @@ test('06.5: isolated PostgreSQL + HTTP + Sharp lifecycle, permissions, conflicts
   t.after(async()=>{try{if(server)await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});await db?.$disconnect();if(created)await client.query('DROP SCHEMA '+schema+' CASCADE');if(connected)await client.end();}finally{await rm(root,{recursive:true,force:true});}});
   await client.connect();connected=true;await client.query('CREATE SCHEMA '+schema);created=true;await client.query('SET search_path TO '+schema);
   const migrations=new URL('../prisma/migrations/',import.meta.url);for(const dir of (await readdir(migrations,{withFileTypes:true})).filter(x=>x.isDirectory()).sort((a,b)=>a.name.localeCompare(b.name)))await client.query(await readFile(new URL(dir.name+'/migration.sql',migrations),'utf8'));
-  db=new PrismaClient({adapter:new PrismaPg({connectionString:env.DATABASE_URL,options:'-c search_path='+schema},{schema})});
+  db=new PrismaClient({adapter:new PrismaPg(createDatabaseConfig(env, schema),{schema})});
   const crypt=security('ab'.repeat(32));server=createApp({env,probe:async()=>1,rateLimitOptions:{limit:500},admin:adminRoutes(db,crypt,env),catalog:createCatalog(db)}).listen(0,'127.0.0.1');await once(server,'listening');const host='http://127.0.0.1:'+server.address().port;
   async function identity(role){const email=role.toLowerCase()+'@media.test';const user=await db.user.create({data:{email,emailKey:email,status:'ACTIVE',passwordHash:'test',employee:{create:{role}}}});const issued=await issueSession(db,crypt,user.id,'ADMIN');return {headers:{cookie:'um_admin_session='+issued.token,'x-csrf-token':crypt.digest('csrf',issued.session.tokenDigest),origin:env.APP_URL},session:issued.session};}
   const owner=await identity('OWNER'),manager=await identity('MANAGER'),staff=await identity('STAFF');

@@ -1,4 +1,4 @@
-import { activeReservation } from './reservation-policy.js';
+import { activeReservation, canReleaseReservation } from './reservation-policy.js';
 import { inventoryTransaction } from './admin-staff.service.js';
 import { reject } from './auth.service.js';
 import { conflict, same } from './admin-catalog-policy.js';
@@ -10,7 +10,7 @@ const category = { slug: true, name: true, status: true };
 const product = { id: true, name: true, slug: true, status: true, category: { select: category } };
 const employee = { firstName: true, lastName: true, user: { select: { email: true } } };
 const media = { orderBy: { position: 'asc' }, include: { asset: true } };
-const reservationSelect = { where: activeReservation, select: { id: true }, take: 1 };
+const reservationSelect = { where: activeReservation, select: { id: true, paymentState: true }, take: 1 };
 const include = {
   reservations: reservationSelect,
   branch: { select: branch },
@@ -78,7 +78,7 @@ function detail(item, actor) {
     if (actor.role === 'OWNER' && item.status === 'DRAFT' && !item.receivedAt && !item.documents.length &&
         !item._count.prices && !item._count.cartLines) commands.push('delete');
   }
-  if (item.reservations.length) commands.length = 0;
+  if (item.reservations.length) { const priceAllowed = commands.includes('price') && canReleaseReservation(item.reservations[0].paymentState); commands.splice(0,commands.length,...(priceAllowed?['price']:[])); }
   return json({ ...itemSummary(item), ...characteristics(item), stones: item.stones.map(stone => ({
     id: stone.id, kind: stone.kind, quantity: stone.quantity, carats: stone.carats,
     cut: stone.cut, color: stone.color, clarity: stone.clarity, notes: stone.characteristics?.notes ?? null
@@ -88,7 +88,7 @@ function detail(item, actor) {
 }
 
 export async function listItems(db, actor, { q, branchId, productId, condition, status, page, limit }) {
-  const search = q && { OR: ['sku', 'uin'].map(field => ({ [field]: { contains: q, mode: 'insensitive' } })) };
+  const search = q && { OR: [...['sku', 'uin'].map(field => ({ [field]: { contains: q, mode: 'insensitive' } })), {product:{name:{contains:q,mode:'insensitive'}}}] };
   const where = { ...itemScope(actor), ...(branchId && { branchId }), ...(productId && { productId }),
     ...(condition && { condition }), ...(status && { status }), ...search };
   const [total, rows] = await db.$transaction([
@@ -112,13 +112,13 @@ export async function itemHistory(db, actor, id, { page, limit }) {
   return db.$transaction(async tx => {
     await getItem(tx, actor, id);
     const orderBy = [{ occurredAt: 'desc' }, { id: 'desc' }];
-    const where = { objectType: 'Item', objectId: id };
+    const where = { objectType: 'Item', objectId: id, ...itemScope(actor) };
     const total = await tx.auditEvent.count({ where });
     const rows = await tx.auditEvent.findMany({ where, orderBy, skip: (page - 1) * limit, take: limit,
       select: { action: true, occurredAt: true, changes: true, actor: { select: employee } } });
     return { total, page, limit, rows: rows.map(({ action, occurredAt, changes, actor }) => ({
       action, occurredAt, employee: fullName(actor), before: changes?.before, after: changes?.after,
-      reservation: changes?.reservation, noChange: changes?.noChange, reason: changes?.reason, previousStatus: changes?.previousStatus, status: changes?.status
+      reservation: changes?.reservation, sale: changes?.sale, noChange: changes?.noChange, reason: changes?.reason, previousStatus: changes?.previousStatus, status: changes?.status
     })) };
   }, { isolationLevel: 'RepeatableRead' });
 }

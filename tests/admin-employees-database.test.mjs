@@ -5,6 +5,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { createDatabaseConfig } from '../config/database.js';
 import { PrismaClient } from '../generated/prisma/client.ts';
 import { loadEnv } from '../config/env.js';
 import { security, hashPassword, verifyPassword } from '../config/auth.js';
@@ -20,7 +21,7 @@ test('06.2: employee management, invitation, recovery, audit, branch scope and c
   const env = loadEnv(), schema = 'staff62_' + randomUUID().replaceAll('-', '');
   const pgAdmin = new pg.Client({ connectionString: env.DATABASE_URL });
   await pgAdmin.connect(); await pgAdmin.query('CREATE SCHEMA ' + schema); await pgAdmin.query('SET search_path TO ' + schema);
-  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: env.DATABASE_URL, options: '-c search_path=' + schema }, { schema }) });
+  const db = new PrismaClient({ adapter: new PrismaPg(createDatabaseConfig(env, schema), { schema }) });
   let server;
   t.after(async () => {
     if (server) await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });

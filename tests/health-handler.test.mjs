@@ -58,8 +58,20 @@ test('database pool configuration: environment, timeouts and service identity', 
   const production = createDatabaseConfig({ ...env, NODE_ENV: 'production' });
   assert.equal(development.connectionString, env.DATABASE_URL);
   assert.equal(development.application_name, 'jewelry-market');
+  assert.equal(development.options, '-c timezone=UTC');
   assert.equal(development.max, 10);
   assert.equal(production.max, 20);
   assert.equal(development.connectionTimeoutMillis, 10000);
   assert.equal(development.statement_timeout, 10000);
+});
+
+
+test('database configuration forces UTC without losing URL options or test schema', () => {
+  const url = new URL('postgresql://test:example@localhost/jewelry_market_test?schema=public');
+  url.searchParams.set('options', '-c timezone=Asia/Krasnoyarsk -c statement_timeout=5000');
+  const config = createDatabaseConfig({ NODE_ENV: 'test', DATABASE_URL: url.toString() }, 'reservation_test');
+  assert.equal(config.options, '-c timezone=Asia/Krasnoyarsk -c statement_timeout=5000 -c search_path=reservation_test -c timezone=UTC');
+  assert.equal(new URL(config.connectionString).searchParams.get('options'), config.options);
+  assert.equal(new URL(config.connectionString).searchParams.get('schema'), 'public');
+  assert.throws(() => createDatabaseConfig({ DATABASE_URL: url.toString() }, 'unsafe schema'), /Invalid database schema/);
 });

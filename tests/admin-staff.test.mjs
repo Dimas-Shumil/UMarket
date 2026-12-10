@@ -5,6 +5,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { createDatabaseConfig } from '../config/database.js';
 import { PrismaClient } from '../generated/prisma/client.ts';
 import { loadEnv } from '../config/env.js';
 import { security, hashPassword, verifyPassword } from '../config/auth.js';
@@ -22,7 +23,7 @@ test('06.1: staff login, scope isolation, live RBAC and owner bootstrap', async 
   await admin.connect();
   await admin.query('CREATE SCHEMA ' + schema);
   await admin.query('SET search_path TO ' + schema);
-  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: env.DATABASE_URL, options: '-c search_path=' + schema }, { schema }) });
+  const db = new PrismaClient({ adapter: new PrismaPg(createDatabaseConfig(env, schema), { schema }) });
   t.after(async () => { await db.$disconnect(); await admin.query('DROP SCHEMA ' + schema + ' CASCADE'); await admin.end(); });
   const dir = new URL('../prisma/migrations/', import.meta.url), oldId = randomUUID();
   for (const entry of (await readdir(dir, { withFileTypes: true })).sort((a,b) => a.name.localeCompare(b.name))) {

@@ -1,3 +1,4 @@
+import { sellFixture } from './helpers/trade-fixture.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -64,7 +65,8 @@ test('05.4: public catalog and item availability on PostgreSQL', async () => {
         });
         await item(ring, 'transit', secondBranch.id, 100000n, { status: 'IN_TRANSIT' });
         await item(related, 'related', firstBranch.id, null);
-        await item(sold, 'sold', firstBranch.id, 100000n, { status: 'SOLD' });
+        const soldItem = await item(sold, 'sold', firstBranch.id, 100000n);
+        await sellFixture(tx,{id:soldItem.id});
         await item(draft, 'draft', firstBranch.id, 100000n);
         await item(archive, 'archived', firstBranch.id, 100000n);
         await item(inactive, 'inactive', hiddenBranch.id, 100000n);
@@ -113,7 +115,7 @@ test('05.4: public catalog and item availability on PostgreSQL', async () => {
         const unavailable = await get(url + '?item=' + sku('transit'));
         assert.equal(unavailable.status, 404);
         assert.equal((await unavailable.json()).alternative, true);
-        await tx.item.update({ where: { id: expensive.id }, data: { status: 'SOLD' } });
+        await sellFixture(tx,{id:expensive.id});
         assert.equal((await get('/product/' + ring.slug + '?item=' + expensive.sku)).status, 404);
         assert.deepEqual((await list('branch=' + secondBranch.code)).products, []);
       } finally {

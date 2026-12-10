@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import pg from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { createDatabaseConfig } from '../config/database.js';
 import { PrismaClient } from '../generated/prisma/client.ts';
 import { loadEnv } from '../config/env.js';
 import { security } from '../config/auth.js';
@@ -18,7 +19,7 @@ test('05.3: HTTP auth, mail, concurrent consumption, session ownership and branc
   const env = loadEnv(), schema = 'auth_test_' + randomUUID().replaceAll('-','');
   const admin = new pg.Client({connectionString:env.DATABASE_URL}); await admin.connect();
   await admin.query('CREATE SCHEMA ' + schema);
-  const config = {connectionString:env.DATABASE_URL, options:'-c search_path=' + schema};
+  const config = createDatabaseConfig(env, schema);
   const db = new PrismaClient({adapter:new PrismaPg(config,{schema})});
   t.after(async()=>{await db.$disconnect();await admin.query('DROP SCHEMA ' + schema + ' CASCADE');await admin.end();});
   await admin.query('SET search_path TO ' + schema);

@@ -1,3 +1,4 @@
+import { canReleaseReservation } from './reservation-policy.js';
 import { accessibleBranches } from '../middleware/roles.js';
 import { reject } from './auth.service.js';
 import { conflict } from './admin-catalog-policy.js';
@@ -12,7 +13,7 @@ export function itemScope(employee) {
 }
 
 export function requireItemAction(item, employee, action) {
-  if (item.reservations?.length) conflict('Экземпляр зарезервирован. Сначала завершите резерв.');
+  if (item.reservations?.length && !(action === 'price' && employee.role !== 'STAFF' && canReleaseReservation(item.reservations[0].paymentState))) conflict('Экземпляр зарезервирован. Сначала завершите резерв.');
   if (action === 'delete' && employee.role !== 'OWNER') reject(403);
   if (employee.role === 'STAFF' && !(
     action === 'receive' ||

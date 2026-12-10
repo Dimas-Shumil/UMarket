@@ -1,3 +1,4 @@
+import { sellFixture } from './helpers/trade-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -5,6 +6,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { createDatabaseConfig } from '../config/database.js';
 import { PrismaClient } from '../generated/prisma/client.ts';
 import { loadEnv } from '../config/env.js';
 import { security, hashPassword } from '../config/auth.js';
@@ -18,7 +20,7 @@ test('05.5: guests, concurrent merge, item identity, availability, import receip
   await admin.connect();
   await admin.query('CREATE SCHEMA ' + schema);
   await admin.query('SET search_path TO ' + schema);
-  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: env.DATABASE_URL, options:'-c search_path='+schema }, { schema }) });
+  const db = new PrismaClient({ adapter: new PrismaPg(createDatabaseConfig(env, schema), { schema }) });
   t.after(async () => { await db.$disconnect(); await admin.query('DROP SCHEMA '+schema+' CASCADE'); await admin.end(); });
   const dir = new URL('../prisma/migrations/', import.meta.url);
   for (const entry of (await readdir(dir,{withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name))) {
@@ -74,7 +76,7 @@ test('05.5: guests, concurrent merge, item identity, availability, import receip
   assert.equal((await get(a)).cart.find(row=>row.id===line.id).reason,'В перемещении');
   await db.item.update({where:item,data:{status:'AT_BRANCH',branchId:branches[0].id}});
   assert.deepEqual((await get(a)).cart.find(row=>row.id===line.id).product.branches,[branches[0].code]);
-  await db.item.update({where:item,data:{status:'SOLD'}});
+  await db.$transaction(tx=>sellFixture(tx,item));
   assert.equal((await get(a)).total,'6900000');
   assert.equal((await call(a,'shopping/cart','PUT',item)).status,409);
   await ok(second,'shopping/cart/'+line.id,'DELETE');
