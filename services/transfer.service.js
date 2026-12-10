@@ -1,6 +1,10 @@
 import { inventoryTransaction } from './admin-staff.service.js';
 import { reject } from './auth.service.js';
 import { lockItem, operation, now, denied, ok, expireLocked } from './reservation.service.js';
+import { lockLogisticsOrder, refreshLogisticsAfterTransfer,loadLogisticsOrder } from './order-logistics.service.js';
+import { queueOrderMail,queueLogisticsMail } from './order-notification.service.js';
+import { logisticsView } from './order-logistics-policy.js';
+import { releaseOrderGroup,recordOrderIssue } from './order.service.js';
 import { lockedSettings } from './trade-settings.service.js';
 import { canReleaseReservation } from './reservation-policy.js';
 import { openTransfer, roleAllows, canCommand, nextStatuses, transferDto, auditTransfer } from './transfer-policy.js';
@@ -43,10 +47,10 @@ export async function createTransferInTransaction(tx,actor,input,requestId){
     return {status:201,result:transferDto(row)};
   });
 }
-export async function changeTransferInTransaction(tx,actor,id,command,input,requestId){
-  const reference=await tx.transfer.findUnique({where:{id},select:{itemId:true,sourceBranchId:true,destinationBranchId:true}});
+export async function changeTransferInTransaction(tx,actor,id,command,input,requestId,security){
+  const reference=await tx.transfer.findUnique({where:{id},select:{itemId:true,sourceBranchId:true,destinationBranchId:true,orderItem:{select:{orderId:true}}}});
   if(!reference)reject(404);
-  await lockItem(tx,reference.itemId);
+  if(reference.orderItem)await lockLogisticsOrder(tx,reference.orderItem.orderId);else await lockItem(tx,reference.itemId);
   const row=await tx.transfer.findUniqueOrThrow({where:{id}});
   const side=await branchSide(tx,actor,row.sourceBranchId,row.destinationBranchId);
   if(side==='none')reject(404);
@@ -55,6 +59,7 @@ export async function changeTransferInTransaction(tx,actor,id,command,input,requ
   return operation(tx,actor,operationId,{action:'TRANSFER_'+command.toUpperCase().replaceAll('-','_'),transferId:id,...payload},async()=>{
     if(row.version!==input.version||!canCommand(row,command))return denied('Перемещение изменилось или действие недоступно.');
     const time=await now(tx),hold=await activeHold(tx,row.itemId);
+    if(reference.orderItem){const g=await tx.orderLogistics.findUniqueOrThrow({where:{id:row.orderLogisticsId},include:{order:true}});if(['confirm','dispatch'].includes(command)&&(g.cancellationRequestedAt||g.order.reserveUntil<=time))return denied('Отмена или истечение резерва блокирует отправку.');}
     if(!await activeBranches(tx,row.sourceBranchId,row.destinationBranchId))return denied('Один из филиалов неактивен.');
     if(['confirm','dispatch'].includes(command)&&hold&&!canReleaseReservation(hold.paymentState))return denied('Оплата блокирует отправление.');
     if(['receive','receive-return'].includes(command)){const stock=await tx.item.findUniqueOrThrow({where:{id:row.itemId},select:{sku:true,uin:true}});if(stock.sku!==input.sku||(stock.uin??null)!==input.uin)return denied('Артикул или УИН не совпадает. Зафиксируйте проблему.');}
@@ -73,9 +78,16 @@ export async function changeTransferInTransaction(tx,actor,id,command,input,requ
     if(command==='resolve-issue')Object.assign(data,{issue:null,issueComment:null});
     const updated=await tx.transfer.update({where:{id},data});
     await auditTransfer(tx,updated,actor.id,requestId,'TRANSFER_'+command.toUpperCase().replaceAll('-','_'),row,input.reason??null,hold);
-    if(command==='cancel'&&hold){const current=await tx.reservation.findUniqueOrThrow({where:{id:hold.id}});await expireLocked(tx,current,actor.id,requestId);}
+    if(reference.orderItem){
+      const oid=reference.orderItem.orderId;
+      if(updated.damaged)await recordOrderIssue(tx,oid,'ITEM_'+row.itemId,'Повреждение при перемещении',actor.id);
+      const current=await loadLogisticsOrder(tx,oid);
+      if(current.logistics.cancellationRequestedAt&&!current.logistics.transfers.some(t=>openTransfer.status.in.includes(t.status))&&current.items.every(l=>canReleaseReservation(l.reservation.paymentState)&&l.reservation.status==='ACTIVE')){const cancelled=await releaseOrderGroup(tx,current,current.items.map(l=>l.reservation),{time,reason:current.logistics.cancellationReason,requestId,actorId:actor.id});await queueOrderMail(tx,cancelled,'ORDER_CANCELLED',security);}
+      else {await refreshLogisticsAfterTransfer(tx,oid,updated,command,actor,requestId);const result=await loadLogisticsOrder(tx,oid);if(command==='dispatch')await queueLogisticsMail(tx,result,'ORDER_TRANSFER_STARTED',updated.id,security,{transferId:updated.id});if(command==='receive'&&logisticsView(result,time)?.status==='ASSEMBLED'){for(const kind of ['ORDER_ASSEMBLED','ORDER_ASSEMBLED_STAFF'])await queueLogisticsMail(tx,result,kind,`${result.logistics.id}:${result.logistics.version}`,security,{planVersion:result.logistics.version});}if(command==='issue'||updated.damaged)await queueLogisticsMail(tx,result,'ORDER_LOGISTICS_ISSUE',input.operationId,security,{transferId:updated.id});}
+    }
+    if(command==='cancel'&&hold&&!reference.orderItem){const current=await tx.reservation.findUniqueOrThrow({where:{id:hold.id}});await expireLocked(tx,current,actor.id,requestId);}
     return ok(transferDto(updated));
   });
 }
 export const createTransfer=(db,session,input,requestId)=>inventoryTransaction(db,session,(tx,actor)=>createTransferInTransaction(tx,actor,input,requestId));
-export const changeTransfer=(db,session,id,command,input,requestId)=>inventoryTransaction(db,session,(tx,actor)=>changeTransferInTransaction(tx,actor,id,command,input,requestId));
+export const changeTransfer=(db,session,id,command,input,requestId,security)=>inventoryTransaction(db,session,(tx,actor)=>changeTransferInTransaction(tx,actor,id,command,input,requestId,security));

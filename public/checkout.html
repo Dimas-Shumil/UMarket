@@ -86,6 +86,7 @@
               <p class="checkout-note" data-branch-address></p><p class="checkout-note" data-branch-plan role="status"></p>
             </div>
             <div data-delivery hidden>
+              <label class="checkout-control">Отправление<select id="deliveryMode"><option value="SPLIT_SHIPPING">Отдельные посылки из филиалов</option><option value="CONSOLIDATED_SHIPPING">Одна посылка после сборки</option></select></label>
               <div class="checkout-grid">
                 <label>Регион <span class="checkout-required">*</span><input id="region" maxlength="150" required autocomplete="off"><small id="region-error"></small></label>
                 <label>Город / населённый пункт <span class="checkout-required">*</span><input id="city" maxlength="150" required autocomplete="off"><small id="city-error"></small></label>

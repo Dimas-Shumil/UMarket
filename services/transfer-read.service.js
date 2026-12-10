@@ -8,17 +8,17 @@ const employee={id:true,firstName:true,lastName:true};
 const branch={id:true,name:true,active:true};
 const media={where:{kind:'photo',asset:{state:'READY'}},orderBy:[{position:'asc'},{id:'asc'}],include:{asset:true}};
 const itemInclude={product:{include:{media}},media,branch:true,stones:true};
-const include={item:{include:itemInclude},sourceBranch:{select:branch},destinationBranch:{select:branch},createdBy:{select:employee},confirmedBy:{select:employee},dispatchedBy:{select:employee},receivedBy:{select:employee},cancelledBy:{select:employee},returnBy:{select:employee},reservation:{select:{id:true,status:true,purpose:true,paymentState:true,reservedPriceKopecks:true,expiresAt:true}}};
+const include={orderItem:{select:{orderId:true,order:{select:{number:true,reserveUntil:true}}}},orderLogistics:{select:{cancellationRequestedAt:true}},item:{include:itemInclude},sourceBranch:{select:branch},destinationBranch:{select:branch},createdBy:{select:employee},confirmedBy:{select:employee},dispatchedBy:{select:employee},receivedBy:{select:employee},cancelledBy:{select:employee},returnBy:{select:employee},reservation:{select:{id:true,status:true,purpose:true,paymentState:true,reservedPriceKopecks:true,expiresAt:true}}};
 export const transferScope=actor=>actor.role==='OWNER'?{}:{OR:[{sourceBranch:accessibleBranches(actor)},{destinationBranch:accessibleBranches(actor)}]};
 const searchItem=q=>({OR:[{sku:{contains:q,mode:'insensitive'}},{uin:{contains:q,mode:'insensitive'}},{product:{name:{contains:q,mode:'insensitive'}}}]});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const itemView=(item,prefix)=>{const v=tradeItem(item);if(v.photo?.startsWith('/api/admin/'))v.photo=prefix+v.photo.split('/trade-photo/')[1];return v;};
 const view=async(tx,row,actor)=>{
   const side=await branchSide(tx,actor,row.sourceBranchId,row.destinationBranchId);
-  const commands=['confirm','dispatch','receive','cancel','return','receive-return','issue','resolve-issue','reschedule'].filter(c=>roleAllows(actor.role,side,c)&&canCommand(row,c)&&(!['confirm','dispatch'].includes(c)||row.reservation?.status!=='ACTIVE'||canReleaseReservation(row.reservation.paymentState)));
-  const {item,reservation,...data}=row;
+  const commands=['confirm','dispatch','receive','cancel','return','receive-return','issue','resolve-issue','reschedule'].filter(c=>roleAllows(actor.role,side,c)&&canCommand(row,c)&&(!row.orderLogistics||!['confirm','dispatch'].includes(c)||(!row.orderLogistics.cancellationRequestedAt&&+row.orderItem.order.reserveUntil>Date.now()))&&(!['confirm','dispatch'].includes(c)||row.reservation?.status!=='ACTIVE'||canReleaseReservation(row.reservation.paymentState)));
+  const {item,reservation,orderItem,orderLogistics,...data}=row;
   // The receiving branch sees the operational hold, never customer identity or the protected code.
-  return transferDto({...data,item:itemView(item,`/api/admin/transfers/${row.id}/photo/`),reservation,commands,overdue:canCommand(row,'reschedule')&&+row.expectedArrivalAt<Date.now()});
+  return transferDto({...data,order:orderItem?{id:orderItem.orderId,number:orderItem.order.number}:null,item:itemView(item,`/api/admin/transfers/${row.id}/photo/`),reservation,commands,overdue:canCommand(row,'reschedule')&&+row.expectedArrivalAt<Date.now()});
 };
 export async function listTransfers(db,actor,{q,sourceBranchId,destinationBranchId,status,purpose,from,to,page,limit}){
   const where={AND:[transferScope(actor),...(q?[{OR:[{item:searchItem(q)},...(uuid.test(q)?[{id:q.toLowerCase()}]:[])]}]:[])],...(sourceBranchId&&{sourceBranchId}),...(destinationBranchId&&{destinationBranchId}),...(status&&{status}),...(purpose&&{purpose}),...(from||to?{createdAt:{...(from&&{gte:new Date(from)}),...(to&&{lt:new Date(to)})}}:{})};

@@ -2,11 +2,13 @@ import { inventoryTransaction } from './admin-staff.service.js';
 import { reject } from './auth.service.js';
 const config = {
   reservations: { model: 'reservationSettings', table: 'ReservationSettings', fields: ['purchaseHours','fittingHours','pickupHours','transferArrivalHours','confirmationMinutes','maxPendingHours','deferredOrderHours','paidPickupDays'] },
+  delivery: { model: 'deliverySettings', table: 'DeliverySettings', fields: ['carriers','quoteValidHours','preparationMinDays','preparationMaxDays'] },
   sales: { model: 'salesSettings', table: 'SalesSettings', fields: ['staffDiscountLimitBps','managerDiscountLimitBps'] }
 };
 export const readSettings = (db, kind) => db[config[kind].model].findUniqueOrThrow({ where: { id: 1 } });
 export async function lockedSettings(tx, kind) {
   if (kind === 'sales') await tx.$queryRaw`SELECT id FROM "SalesSettings" WHERE id=1 FOR SHARE`;
+  else if(kind==='delivery') await tx.$queryRaw`SELECT id FROM "DeliverySettings" WHERE id=1 FOR SHARE`;
   else await tx.$queryRaw`SELECT id FROM "ReservationSettings" WHERE id=1 FOR SHARE`;
   return readSettings(tx, kind);
 }

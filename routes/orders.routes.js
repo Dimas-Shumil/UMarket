@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { uuid, fulfillment, validFulfillment, parseOrder, orderResponse, orderLimit } from './checkout.routes.js';
-import { createOrder, recoverOrder, getOrder, cancelOrder, orderDto } from '../services/order.service.js';
+import { createOrder, recoverOrder, getOrder, cancelOrder, decideDelivery, changeOrderDeliveryAddress, orderDto } from '../services/order.service.js';
 import { guestCookie, issueGuestCookie } from '../services/order-access.service.js';
 import { reject } from '../services/auth.service.js';
 import { mediaStorage } from '../lib/media-storage.js';
@@ -33,6 +33,14 @@ export function attachOrders(api,db,security,env){
   api.post('/orders/:orderId/cancel',orderLimit(30),orderResponse(async(req,res)=>{
     const {operationId}=parseOrder(z.strictObject({operationId:uuid}),req.body);
     const row=await cancelOrder(db,id(req),req.session,secret(req),operationId,security,req.id);res.json(orderDto(row,security));
+  }));
+  api.post('/orders/:orderId/delivery/address-change',orderLimit(30),orderResponse(async(req,res)=>{
+    const input=parseOrder(z.strictObject({operationId:uuid,version:z.number().int().positive(),address}),req.body);
+    res.json(orderDto(await changeOrderDeliveryAddress(db,id(req),req.session,secret(req),input,security,req.id),security));
+  }));
+  api.post('/orders/:orderId/delivery/decision',orderLimit(30),orderResponse(async(req,res)=>{
+    const input=parseOrder(z.strictObject({operationId:uuid,quoteId:uuid,accepted:z.boolean()}),req.body);
+    res.json(orderDto(await decideDelivery(db,id(req),req.session,secret(req),input,security,req.id),security));
   }));
   api.get('/orders/:orderId/media/:assetId/thumb.webp',orderResponse(async(req,res)=>{
     const row=await getOrder(db,id(req),req.session,secret(req),security),assetId=parseOrder(uuid,req.params.assetId);

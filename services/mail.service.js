@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { logisticsMailEvents,logisticsMailCurrent } from './order-notification.service.js';
 
 import { mailSettings, smtpSettings } from '../config/mail.js';
 export { smtpSettings };
@@ -6,7 +7,7 @@ export { smtpSettings };
 export async function deliverOne(db, security, send, env, from) {
   const [job] = await db.$queryRaw`UPDATE "OutboxMessage" SET status='PROCESSING', attempts=attempts+1,
     "lockedUntil"=now()+interval '2 minutes' WHERE id=(SELECT id FROM "OutboxMessage"
-    WHERE (kind='AUTH_EMAIL' OR (${process.env.ORDER_EMAIL_ENABLED==='1'}::boolean AND kind IN ('ORDER_CREATED','ORDER_CONFIRMED','ORDER_READY_FOR_PICKUP','ORDER_CANCELLED'))) AND ((status='PENDING' AND "nextAttemptAt"<=now()) OR
+    WHERE (kind='AUTH_EMAIL' OR (${process.env.ORDER_EMAIL_ENABLED==='1'}::boolean AND kind IN ('ORDER_CREATED','ORDER_CONFIRMED','ORDER_READY_FOR_PICKUP','ORDER_CANCELLED','ORDER_LOGISTICS_PLANNED','ORDER_TRANSFER_STARTED','ORDER_ASSEMBLED','ORDER_ASSEMBLED_STAFF','ORDER_DELIVERY_QUOTE','ORDER_DELIVERY_DECIDED','ORDER_LOGISTICS_ISSUE','ORDER_CANCELLATION_REQUESTED'))) AND ((status='PENDING' AND "nextAttemptAt"<=now()) OR
     (status='PROCESSING' AND "lockedUntil"<now())) ORDER BY "nextAttemptAt" LIMIT 1 FOR UPDATE SKIP LOCKED)
     RETURNING *`;
   if (!job) return;
@@ -17,10 +18,12 @@ export async function deliverOne(db, security, send, env, from) {
     return;
   }
   try {
-    const { address, secret, subject, text } = security.open(job.payload);
+    const { address, secret, subject, text, logisticsContext } = security.open(job.payload);
     if(job.kind!=='AUTH_EMAIL'){
       const order=await db.order.findUnique({where:{id:job.operationId}});
-      if(!order|| (job.kind!=='ORDER_CREATED'&&order.email!==address)|| (job.kind==='ORDER_READY_FOR_PICKUP'&&order.status!=='READY_FOR_PICKUP')||(job.kind==='ORDER_CONFIRMED'&&['CANCELLED','COMPLETED'].includes(order.status))){await db.outboxMessage.updateMany({where,data:{status:'FAILED',lockedUntil:null,payload:{},lastErrorCode:'OBSOLETE'}});return;}
+      const event=logisticsMailEvents[job.kind];
+      const staff=job.kind==='ORDER_CREATED'||event?.staff;
+      if(!order|| (staff?process.env.TO_EMAIL?.trim()!==address:order.email!==address)|| (event&&!await logisticsMailCurrent(db,order,job.kind,logisticsContext))||(job.kind==='ORDER_CANCELLED'&&order.status!=='CANCELLED')|| (job.kind==='ORDER_READY_FOR_PICKUP'&&order.status!=='READY_FOR_PICKUP')||(job.kind==='ORDER_CONFIRMED'&&['CANCELLED','COMPLETED'].includes(order.status))){await db.outboxMessage.updateMany({where,data:{status:'FAILED',lockedUntil:null,payload:{},lastErrorCode:'OBSOLETE'}});return;}
       await send({from,to:address,subject,text});
     }else{
     const verify = challenge.purpose === 'VERIFY_EMAIL';

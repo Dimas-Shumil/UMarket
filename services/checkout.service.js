@@ -42,7 +42,7 @@ export async function loadCheckout(tx,identity,input,{lock=false}={}){
   return {rows,pickup,settings,time,due,total,version};
 }
 export function quoteClaims(security,identity,input,data){
-  return {owner:ownerKey(security,identity),fulfillmentMethod:input.fulfillmentMethod,pickupBranch:input.pickupBranch??null,pickupId:data.pickup?.id??null,pickupVersion:data.pickup?.version??null,settingsVersion:data.settings.version,consentVersionId:data.version.id,
+  return {owner:ownerKey(security,identity),fulfillmentMethod:input.fulfillmentMethod,deliveryMode:input.deliveryMode??null,pickupBranch:input.pickupBranch??null,pickupId:data.pickup?.id??null,pickupVersion:data.pickup?.version??null,settingsVersion:data.settings.version,consentVersionId:data.version.id,
     lines:data.rows.map(({line,item,snapshot,assets})=>({id:line.id,itemId:item.id,version:item.version,price:item.priceKopecks.toString(),branchId:item.branchId,branchVersion:item.branch.version,productVersion:item.product.version,details:security.digest('order-item-snapshot-v1',JSON.stringify([snapshot,assets.map(a=>[a.id,a.checksum])]))})),total:data.total.toString()};
 }
 export async function checkoutQuote(db,session,input,security){return db.$transaction(async tx=>{

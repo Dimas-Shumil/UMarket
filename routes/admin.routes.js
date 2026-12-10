@@ -72,7 +72,7 @@ export function adminRoutes(db, security, env) {
   const media = env.NODE_ENV === 'test' && !env.UPLOADS_DIR ? null : attachMedia(api, db, guard, env);
   attachItems(api, db, guard, media);
   attachReservations(api, db, guard, security);
-  attachTransfers(api,db,guard,media);
+  attachTransfers(api,db,guard,media,security);
   attachSales(api, db, guard, security);
   attachAdminOrders(api,db,guard,security,env);
   attachTradeSettings(api, db, guard);

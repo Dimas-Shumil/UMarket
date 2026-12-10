@@ -13,14 +13,14 @@ import {createApp} from '../app.js';
 import {authRouter} from '../routes/auth.routes.js';
 import {issueSession} from '../services/account-session.service.js';
 import {createCatalog,publicStock} from '../services/catalog.service.js';
-import {createOrder,cancelOrder,expireOrder} from '../services/order.service.js';
+import {createOrder,cancelOrder,expireOrder,decideDelivery,changeOrderDeliveryAddress} from '../services/order.service.js';
 import {checkoutQuote} from '../services/checkout.service.js';
 import {reserveInTransaction,cancelInTransaction,expireDueReservations,createLockedReservation,lockItem} from '../services/reservation.service.js';
-import {createTransferInTransaction} from '../services/transfer.service.js';
+import {createTransferInTransaction,changeTransfer} from '../services/transfer.service.js';
 import {guestDigest,guestSecret,pickupCode} from '../services/order-access.service.js';
 import {sellInTransaction} from '../services/offline-sale.service.js';
 import {adminOrderOperation,quoteOrderPrice} from '../services/admin-order.service.js';
-import {orderDetail,listOrders} from '../services/order-read.service.js';
+import {orderDetail,listOrders,deliveryQuoteHistory} from '../services/order-read.service.js';
 
 test('08.1: isolated PostgreSQL checkout, grouped holds, history, authorization and competing transactions',async t=>{
  assert.equal(process.env.NODE_ENV,'test');const env={...loadEnv(),CATALOG_DEMO:false,LOG_LEVEL:'silent'};
@@ -151,5 +151,62 @@ test('08.1: isolated PostgreSQL checkout, grouped holds, history, authorization 
  assert.equal((await action(bad,'REJECT',{lineId:bad.items.find(l=>l.itemId===missing.id).id,reason:'Не найдено при проверке',cancelReason:'ITEM_UNAVAILABLE'},sa.session)).status,200);assert.equal((await fresh(bad.id)).status,'CANCELLED');assert.equal((await db.item.findUniqueOrThrow({where:{id:missing.id}})).status,'INSPECTION');assert.equal(await available(other),1);
  const locked=await item(),lockedBuyer=await buyer([locked]),lockedOrder=(await make(lockedBuyer,await payload(lockedBuyer))).row;await db.reservation.update({where:{id:lockedOrder.items[0].reservationId},data:{paymentState:'UNKNOWN'}});
  assert.equal((await action(lockedOrder,'REJECT',{lineId:lockedOrder.items[0].id,reason:'Не найдено при проверке',cancelReason:'ITEM_UNAVAILABLE'},sa.session)).status,409);assert.equal((await fresh(lockedOrder.id)).status,'PENDING_CONFIRMATION');assert.ok((await hold(lockedOrder)).every(h=>h.status==='ACTIVE'));assert.equal(await db.orderIssue.count({where:{orderId:lockedOrder.id}}),2);
+
+ // 08.3: move an order reservation without releasing or replacing it.
+ const local83=await item(a),remote83=await item(b),who83=await buyer([local83,remote83]),order83=(await make(who83,await payload(who83))).row;
+ for(const l of order83.items)assert.equal((await action(order83,'CONFIRM',{lineId:l.id})).status,200);
+ const ids83=(await hold(order83)).map(h=>h.id).sort();
+ assert.equal((await action(order83,'LOGISTICS_PLAN',{mode:'PICKUP',branchId:a.id,expectedArrivalAt:new Date(Date.now()+86400000).toISOString()})).status,200);
+ const plan83=await db.orderLogistics.findUniqueOrThrow({where:{orderId:order83.id}}),move83=await db.transfer.findFirstOrThrow({where:{orderLogisticsId:plan83.id}});
+ const moveAction=async(command,extra={})=>changeTransfer(db,ownerSession,move83.id,command,{operationId:randomUUID(),version:(await db.transfer.findUniqueOrThrow({where:{id:move83.id}})).version,...extra},'test83');
+ assert.equal((await action(order83,'PROCESS')).status,409);
+ assert.equal((await moveAction('confirm')).status,200);assert.equal((await moveAction('dispatch')).status,200);
+ assert.equal((await db.item.findUniqueOrThrow({where:{id:remote83.id}})).status,'IN_TRANSIT');
+ assert.deepEqual((await hold(order83)).map(h=>h.id).sort(),ids83);
+ assert.ok((await hold(order83)).every(h=>h.status==='ACTIVE'));
+ await assert.rejects(db.reservation.update({where:{id:move83.reservationId},data:{status:'CANCELLED',releasedAt:new Date()}}));
+ assert.equal((await moveAction('receive',{sku:remote83.sku,uin:null,damaged:false})).status,200);
+ assert.equal((await db.item.findUniqueOrThrow({where:{id:remote83.id}})).branchId,a.id);
+ assert.ok((await hold(order83)).every(h=>h.branchId===a.id&&h.status==='ACTIVE'));
+ assert.equal(new Set((await hold(order83)).map(h=>+h.expiresAt)).size,1);
+ assert.equal((await action(order83,'PROCESS')).status,200);
+ // 08.3: versioned split-shipping quote, explicit consent, address invalidation.
+ const ship83=await buyer([await item(a),await item(b)]),shipping83=(await make(ship83,await payload(ship83,'SHIPPING'))).row;
+ for(const l of shipping83.items)assert.equal((await action(shipping83,'CONFIRM',{lineId:l.id})).status,200);
+ assert.equal((await action(shipping83,'LOGISTICS_PLAN',{mode:'SPLIT_SHIPPING',branchId:a.id})).status,200);
+ await db.deliverySettings.update({where:{id:1},data:{carriers:['Тестовый перевозчик'],version:{increment:1}}});
+ const shipments83=[a,b].map(branch=>({branchId:branch.id,carrierName:'Тестовый перевозчик',shippingMethod:'Тест',deliveryKopecks:'100',expectedDeliveryFrom:new Date(Date.now()+86400000).toISOString(),expectedDeliveryTo:new Date(Date.now()+172800000).toISOString()}));
+ assert.equal((await action(shipping83,'DELIVERY_QUOTE',{shipments:shipments83})).status,200);
+ const sp83=await db.orderLogistics.findUniqueOrThrow({where:{orderId:shipping83.id},include:{quotes:{include:{shipments:true}}}}),quote83=sp83.quotes[0];
+ assert.equal(quote83.deliveryKopecks,200n);assert.equal(quote83.totalKopecks,20200n);assert.equal(quote83.shipments.length,2);
+ await assert.rejects(db.shipment.update({where:{id:quote83.shipments[0].id},data:{status:'SHIPPED'}}));
+ const secret83=guestSecret(crypt,shipping83.id);
+ await decideDelivery(db,shipping83.id,ship83.session,secret83,{operationId:randomUUID(),quoteId:quote83.id,accepted:true},crypt,'test83');
+ assert.equal((await db.deliveryConsent.findUniqueOrThrow({where:{quoteId:quote83.id}})).accepted,true);
+ await changeOrderDeliveryAddress(db,shipping83.id,ship83.session,secret83,{operationId:randomUUID(),version:(await fresh(shipping83.id)).version,address:{region:'Тест',city:'Тест',postal:'000000',street:'Новая',house:'2'}},crypt,'test83');
+ await assert.rejects(decideDelivery(db,shipping83.id,ship83.session,secret83,{operationId:randomUUID(),quoteId:quote83.id,accepted:true},crypt,'test83'));
+ assert.equal((await action(shipping83,'DELIVERY_QUOTE',{shipments:shipments83})).status,200);
+ assert.equal(await db.deliveryQuote.count({where:{logisticsId:sp83.id}}),2);
+ const historical=await deliveryQuoteHistory(db,actor,shipping83.id,{page:1,limit:10});assert.equal(historical.total,2);assert.equal(historical.rows[1].accepted,true);assert.equal(historical.rows[1].current,false);assert.equal(historical.rows[0].current,true);
+ await assert.rejects(db.orderLogistics.update({where:{id:sp83.id},data:{coordinatorBranchId:b.id,version:{increment:1}}}));
+ assert.equal((await action(shipping83,'LOGISTICS_PLAN',{mode:'SPLIT_SHIPPING',branchId:b.id,reason:'Смена ответственного филиала'})).status,200);
+ assert.equal((await db.orderLogistics.findUniqueOrThrow({where:{id:sp83.id}})).coordinatorBranchId,b.id);
+ assert.ok((await deliveryQuoteHistory(db,actor,shipping83.id,{page:1,limit:10})).rows.every(q=>!q.current));
+ // Concurrent dispatch vs. buyer cancellation: never release a travelling item.
+ {
+ const raceItem=await item(b),raceBuyer=await buyer([raceItem]),raceOrder=(await make(raceBuyer,await payload(raceBuyer))).row;
+ assert.equal((await action(raceOrder,'CONFIRM',{lineId:raceOrder.items[0].id})).status,200);
+ assert.equal((await action(raceOrder,'LOGISTICS_PLAN',{mode:'PICKUP',branchId:a.id,expectedArrivalAt:new Date(Date.now()+86400000).toISOString()})).status,200);
+ const racePlan=await db.orderLogistics.findUniqueOrThrow({where:{orderId:raceOrder.id}}),raceMove=await db.transfer.findFirstOrThrow({where:{orderLogisticsId:racePlan.id}});
+ assert.equal((await changeTransfer(db,ownerSession,raceMove.id,'confirm',{operationId:randomUUID(),version:raceMove.version},'race83')).status,200);
+ const beforeRace=await db.transfer.findUniqueOrThrow({where:{id:raceMove.id}});
+ const [dispatched,cancelled]=await Promise.all([changeTransfer(db2,ownerSession,raceMove.id,'dispatch',{operationId:randomUUID(),version:beforeRace.version},'race83'),cancelOrder(db,raceOrder.id,raceBuyer.session,guestSecret(crypt,raceOrder.id),randomUUID(),crypt,'race83')]);
+ assert.ok([200,409].includes(dispatched.status));assert.ok(cancelled);assert.ok((await hold(raceOrder)).every(h=>h.status==='ACTIVE'));
+ const afterRace=await db.transfer.findUniqueOrThrow({where:{id:raceMove.id}});
+ if(afterRace.status==='IN_TRANSIT')assert.equal((await changeTransfer(db,ownerSession,afterRace.id,'receive',{operationId:randomUUID(),version:afterRace.version,sku:raceItem.sku,uin:null,damaged:false},'race83')).status,200);
+ else {assert.equal(afterRace.status,'READY');assert.equal((await action(raceOrder,'ADMIN_CANCEL',{reason:'Подтверждена отмена покупателя'})).status,200);}
+ assert.equal((await fresh(raceOrder.id)).status,'CANCELLED');assert.ok((await hold(raceOrder)).every(h=>h.status==='CANCELLED'));
+ }
+
 
 });

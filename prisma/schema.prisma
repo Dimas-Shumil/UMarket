@@ -106,6 +106,11 @@ model CustomerProfile {
 }
 
 model Employee {
+  deliverySettings DeliverySettings[]
+  issueResolutions OrderIssueResolution[]
+  logisticsAssignments OrderLogistics[]
+  holdRevisions OrderHoldRevision[]
+  deliveryQuotes DeliveryQuote[]
   orderVerifications OrderItemVerification[]
   orderAdjustments OrderPriceAdjustment[]
   orderIssues OrderIssue[]
@@ -140,6 +145,9 @@ model Employee {
 }
 
 model Branch {
+  coordinatedOrders OrderLogistics[] @relation("LogisticsCoordinator")
+  consolidationOrders OrderLogistics[] @relation("LogisticsConsolidation")
+  shipments Shipment[]
   orderVerifications OrderItemVerification[]
   pickupOrders Order[]
   orderItems OrderItem[]
@@ -772,6 +780,12 @@ enum TransferIssue {
 }
 
 model Transfer {
+  orderItemId String? @db.Uuid
+  orderItem OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  orderLogisticsId String? @db.Uuid
+  orderLogistics OrderLogistics? @relation(fields: [orderLogisticsId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  @@index([orderLogisticsId])
+  @@index([orderItemId])
   id String @id @default(uuid()) @db.Uuid
   itemId String @db.Uuid
   item Item @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Cascade)
@@ -854,6 +868,10 @@ enum OrderCancelReason {
   EMPLOYEE_CANCELLED
 }
 model Order {
+  addressRevisions OrderAddressRevision[]
+  requestedDeliveryMode LogisticsMode?
+  logistics OrderLogistics?
+  holdRevisions OrderHoldRevision[]
   reserveUntil DateTime? @db.Timestamptz(3)
   agreedItemsKopecks BigInt?
   completedAt DateTime? @db.Timestamptz(3)
@@ -901,6 +919,8 @@ model Order {
   @@index([pickupBranchId, status])
 }
 model OrderItem {
+  transfers Transfer[]
+  shipmentItems ShipmentItem[]
   verification OrderItemVerification?
   adjustments OrderPriceAdjustment[]
   id String @id @default(uuid()) @db.Uuid
@@ -979,6 +999,8 @@ model OrderPriceAdjustment {
   @@unique([orderItemId, orderVersion])
 }
 model OrderIssue {
+  resolvedAt DateTime? @db.Timestamptz(3)
+  resolution OrderIssueResolution?
   id String @id @default(uuid()) @db.Uuid
   orderId String @db.Uuid
   order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
@@ -987,5 +1009,140 @@ model OrderIssue {
   code String
   reason String
   createdAt DateTime @default(now()) @db.Timestamptz(3)
-  @@unique([orderId, code])
+  @@index([orderId, code])
+}
+
+// 08.3: logistics is separate from the commercial and payment state.
+enum LogisticsMode {
+  PICKUP
+  SPLIT_SHIPPING
+  CONSOLIDATED_SHIPPING
+}
+model OrderLogistics {
+  id String @id @default(uuid()) @db.Uuid
+  orderId String @unique @db.Uuid
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  mode LogisticsMode
+  coordinatorBranchId String @db.Uuid
+  coordinatorBranch Branch @relation("LogisticsCoordinator", fields: [coordinatorBranchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  consolidationBranchId String? @db.Uuid
+  consolidationBranch Branch? @relation("LogisticsConsolidation", fields: [consolidationBranchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  responsibleEmployeeId String @db.Uuid
+  responsibleEmployee Employee @relation(fields: [responsibleEmployeeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  cancellationRequestedAt DateTime? @db.Timestamptz(3)
+  cancellationReason String?
+  version Int @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  transfers Transfer[]
+  quotes DeliveryQuote[]
+}
+model OrderHoldRevision {
+  id String @id @default(uuid()) @db.Uuid
+  orderId String @db.Uuid
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  employeeId String @db.Uuid
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  orderVersion Int
+  previousUntil DateTime @db.Timestamptz(3)
+  nextUntil DateTime @db.Timestamptz(3)
+  reason String
+  settingsVersion Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([orderId, orderVersion])
+}
+model DeliveryQuote {
+  id String @id @default(uuid()) @db.Uuid
+  logisticsId String @db.Uuid
+  logistics OrderLogistics @relation(fields: [logisticsId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  employeeId String @db.Uuid
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  version Int
+  planVersion Int
+  priceVersion Int
+  addressVersion Int
+  settingsVersion Int
+  originalItemsKopecks BigInt
+  agreedItemsKopecks BigInt
+  deliveryKopecks BigInt
+  totalKopecks BigInt
+  recipientSnapshot Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  shipments Shipment[]
+  consent DeliveryConsent?
+  @@unique([logisticsId, version])
+}
+model DeliveryConsent {
+  id String @id @default(uuid()) @db.Uuid
+  quoteId String @unique @db.Uuid
+  quote DeliveryQuote @relation(fields: [quoteId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  accepted Boolean
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+model Shipment {
+  status ShipmentStatus @default(PLANNED)
+  declaredValueKopecks BigInt
+  trackingNumber String?
+  shippedAt DateTime? @db.Timestamptz(3)
+  deliveredAt DateTime? @db.Timestamptz(3)
+  id String @id @default(uuid()) @db.Uuid
+  quoteId String @db.Uuid
+  quote DeliveryQuote @relation(fields: [quoteId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  sourceBranchId String @db.Uuid
+  sourceBranch Branch @relation(fields: [sourceBranchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  carrierName String
+  shippingMethod String
+  deliveryKopecks BigInt
+  insuredValueKopecks BigInt
+  expectedDeliveryFrom DateTime @db.Timestamptz(3)
+  expectedDeliveryTo DateTime @db.Timestamptz(3)
+  items ShipmentItem[]
+  @@unique([quoteId, sourceBranchId])
+}
+model ShipmentItem {
+  id String @id @default(uuid()) @db.Uuid
+  shipmentId String @db.Uuid
+  shipment Shipment @relation(fields: [shipmentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  orderItemId String @db.Uuid
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  @@unique([shipmentId, orderItemId])
+}
+
+enum ShipmentStatus {
+  PLANNED
+  PREPARING
+  READY_TO_SHIP
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+model DeliverySettings {
+  id Int @id @default(1)
+  carriers String[] @default([])
+  quoteValidHours Int @default(48)
+  preparationMinDays Int @default(1)
+  preparationMaxDays Int @default(2)
+  version Int @default(1)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  updatedById String? @db.Uuid
+  updatedBy Employee? @relation(fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+}
+model OrderAddressRevision {
+  id String @id @default(uuid()) @db.Uuid
+  orderId String @db.Uuid
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  version Int
+  address Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([orderId, version])
+}
+model OrderIssueResolution {
+  id String @id @default(uuid()) @db.Uuid
+  issueId String @unique @db.Uuid
+  issue OrderIssue @relation(fields: [issueId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  employeeId String @db.Uuid
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  reason String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 }
