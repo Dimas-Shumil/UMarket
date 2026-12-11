@@ -5,6 +5,9 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parse } from 'dotenv';
+import { assertOtherDatabasesBlocked } from './database-guard.mjs';
+import { storagePaths } from './helpers/storage.mjs';
+import { selectRun, runPrefix } from './fixtures/lifecycle.mjs';
 import { acceptanceSettings, childEnvironment, assertDatabaseIdentity, BASE_URL, MAILPIT_URL } from './environment.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -57,6 +60,9 @@ async function checkDatabase(url) {
   const { rows: locks } = await client.query('SELECT pg_try_advisory_lock(80601, 1) AS acquired');
   if (locks[0]?.acquired !== true) throw new Error('Другая приёмка уже использует эту базу.');
   console.log('PostgreSQL: отдельная локальная база и роль подтверждены.');
+  await assertOtherDatabasesBlocked(client, url, connectionString => new Client({connectionString,connectionTimeoutMillis:5000,application_name:'umarket-acceptance-probe'}));
+  const {rows:[guard]}=await client.query('SELECT pg_backend_pid() AS pid');
+  return guard.pid;
 }
 async function checkMailpit(env) {
   const response = await fetch(`${MAILPIT_URL}/api/v1/messages?limit=1`, { redirect: 'error', signal: AbortSignal.timeout(5000) });
@@ -104,7 +110,7 @@ async function cleanup() {
   if (runtime) await rm(runtime, { recursive:true, force:true, maxRetries:3, retryDelay:200 }).catch(() => console.warn('Не удалось удалить временный каталог приёмки; рабочие uploads не затрагивались.'));
 }
 async function main() {
-  if (process.argv.length !== 3 || !['preflight','migrate','run','report'].includes(mode)) throw new Error('Допустимые режимы: preflight, migrate, run, report.');
+  if (process.argv.length !== 3 || !['preflight','migrate','run','report','seed','seed-new','seed-check'].includes(mode)) throw new Error('Допустимые режимы: preflight, migrate, run, report, seed, seed-new, seed-check.');
   if (mode === 'report') {
     await access(playwright);
     const env = childEnvironment({ databaseUrl:'', authKey:'' }, tmpdir());
@@ -121,7 +127,8 @@ async function main() {
   // or Windows shell values. Child cwd is fresh, so dotenv finds no .env.
   for (const key of Object.keys(process.env)) delete process.env[key];
   Object.assign(process.env, env);
-  await checkDatabase(settings.databaseUrl);
+  const guardPid=await checkDatabase(settings.databaseUrl);
+  if(interrupted)throw new Error('Запуск прерван.');
   if (mode === 'migrate') {
     await command(prisma, ['migrate','deploy','--config',resolve(root,'prisma.config.ts')], env, runtime);
     await command(prisma, ['generate','--config',resolve(root,'prisma.config.ts')], env, runtime);
@@ -129,11 +136,25 @@ async function main() {
   }
   await checkMailpit(env);
   if (mode === 'preflight') return;
-  await access(playwright);
   await command(prisma, ['migrate','status','--config',resolve(root,'prisma.config.ts')], env, runtime);
+  const paths=await storagePaths(root);
+  env.UPLOADS_DIR=paths.uploads;
+  env.JM_ACCEPTANCE_GUARD_PID=String(guardPid);
+  const task=resolve(root,'acceptance/fixtures/seed.mjs');
+  if(mode!=='run'){
+    await command(task,[mode],env,runtime);
+    return;
+  }
+  await command(task,['run-check'],env,runtime);
+  const {rows}=await client.query('SELECT key, created_at AS \"createdAt\" FROM infrastructure_markers WHERE key LIKE $1 ORDER BY created_at DESC,key DESC',[runPrefix+'%']);
+  const current=selectRun(rows);
+  if(current?.state!=='READY')throw new Error('ACCEPTANCE_FIXTURES: нет готового набора.');
+  env.JM_ACCEPTANCE_RUN_ID=current.runId;
+  env.JM_ACCEPTANCE_MANIFEST=resolve(paths.manifests,current.runId+'.json');
+  await access(playwright);
   await startServer(env);
   await command(playwright, ['test','--config',config], env, runtime);
-  console.log('Smoke-проверки выполнены. Это не полная приёмка этапа 08.');
+  console.log('Smoke и fixtures-проверки выполнены. Это не полная приёмка этапа 08.');
 }
 try { await main(); }
 catch (error) {
