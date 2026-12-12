@@ -39,3 +39,10 @@ test('request mail keys use the actual positive version, never undefined',()=>{
  assert.equal(requestMailKey('FITTING_EVENT',row.id,'CREATE',1,false),'FITTING_EVENT:qa-consultation:CREATE:1:false');
  for(const value of [null,0,-1,1.5,'1',NaN])assert.throws(()=>requestMailKey('CONSULTATION_EVENT',row.id,'CREATE',value,true),/QA invalid trade mail version/);
 });
+
+import {extractOrderClaim} from './mailpit.mjs';
+test('order claim letter parser requires exact order number and one full token',()=>{
+ const text='Заказ QA-123. Код подтверждения (15 минут): '+token;
+ assert.equal(extractOrderClaim({Text:text+'\r\n'},'QA-123'),token);
+ for(const bad of [text+' '+token,text.replace('QA-123','QA-124'),text.replace(token,'short'),text+'\n'+text])assert.throws(()=>extractOrderClaim({Text:bad},'QA-123'));
+});

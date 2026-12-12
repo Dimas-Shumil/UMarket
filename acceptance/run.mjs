@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { tradeGroups,tradeCases,tradeKey,tradePrefix } from './fixtures/trade-definitions.mjs';
+import { tradeGroups,legacyTradeGroups,tradeCases,tradeKey,tradePrefix } from './fixtures/trade-definitions.mjs';
+import { beginVisitWindow, restoreVisitWindow } from './helpers/visit-window.mjs';
 import { assertTradeQueue } from './helpers/trade-mail-guard.mjs';
 import { spawn } from 'node:child_process';
 import { readFile, mkdtemp, mkdir, rm, access } from 'node:fs/promises';
@@ -20,7 +21,7 @@ const playwright = resolve(root, 'node_modules/@playwright/test/cli.js');
 const prisma = resolve(root, 'node_modules/prisma/build/index.js');
 const config = resolve(root, 'acceptance/playwright.config.mjs');
 const mode = process.argv[2];
-let runtime, client, server, serverDone, gate;
+let runtime, client, server, serverDone, gate, tradeManifestDir;
 const childDone=new Map();
 const children = new Set();
 let interrupted = false;
@@ -129,14 +130,14 @@ async function cleanup(){
 }
 const authGroups=['customer-registration','customer-auth','customer-recovery','staff-auth','staff-auth-staff','staff-invitation','rate-limit'];
 async function assertQueueSafe(){
- const {rows:[r]}=await client.query(`SELECT count(*)::int AS n FROM "OutboxMessage" o LEFT JOIN "AuthChallenge" c ON c.id::text=o."operationId" WHERE o.status IN ('PENDING','PROCESSING') AND (o.kind='ORDER_ACCOUNT_CLAIM' OR (o.kind='AUTH_EMAIL' AND (c.id IS NULL OR c."targetEmail" !~ $1)))`,[scenarioPattern]);
+ const {rows:[r]}=await client.query(`SELECT count(*)::int AS n FROM "OutboxMessage" o LEFT JOIN "AuthChallenge" c ON c.id::text=o."operationId" WHERE o.status IN ('PENDING','PROCESSING') AND (o.kind='AUTH_EMAIL' AND (c.id IS NULL OR c."targetEmail" !~ $1))`,[scenarioPattern]);
  if(r.n)throw new Error('ACCEPTANCE_MAIL: обнаружены посторонние активные почтовые задания. Операции запрещены.');
  // The worker uses the encrypted payload address, not targetEmail. Verify both before any server starts.
  const {rows}=await client.query(`SELECT o.payload,c."targetEmail" FROM "OutboxMessage" o JOIN "AuthChallenge" c ON c.id::text=o."operationId" WHERE o.status IN ('PENDING','PROCESSING') AND o.kind='AUTH_EMAIL'`);
  const {security}=await import('../config/auth.js');const crypto=security(process.env.AUTH_MASTER_KEY);
  for(const row of rows){let address;try{address=crypto.open(row.payload).address;}catch{throw new Error('ACCEPTANCE_MAIL: повреждённая активная почтовая нагрузка.');}if(address!==row.targetEmail||!new RegExp(scenarioPattern).test(address))throw new Error('ACCEPTANCE_MAIL: получатель активного задания не соответствует сценарию.');}
 
- await assertTradeQueue(client,crypto);
+ await assertTradeQueue(client,crypto,{loadManifest:async run=>JSON.parse(await readFile(resolve(tradeManifestDir,run+'.json'),'utf8'))});
 }
 async function waitQueueIdle(){const end=Date.now()+90000;do{await assertQueueSafe();const {rows:[r]}=await client.query(`SELECT count(*)::int AS n FROM "OutboxMessage" WHERE status IN ('PENDING','PROCESSING') AND kind IN ('AUTH_EMAIL','ORDER_ACCOUNT_CLAIM')`);if(r.n===0)return;await delay(500);}while(Date.now()<end);throw new Error('ACCEPTANCE_MAIL: остались незавершённые почтовые задания. SMTP-отказ не включён.');}
 async function runGroup(group,env,caseName){
@@ -158,7 +159,7 @@ async function runGroup(group,env,caseName){
 async function main() {
   const selectedGroup=process.argv[3];
   const validArguments=process.argv.length===3||(process.argv.length===4&&((mode==='auth'&&authGroups.includes(selectedGroup))||(mode==='trade'&&tradeGroups.includes(selectedGroup))));
-  if (!validArguments || !['preflight','migrate','run','auth','mail','report','seed','seed-new','seed-check','trade','orders','logistics','fittings','consultations','trade-check'].includes(mode)) throw new Error('Допустимые режимы: preflight, migrate, run, auth [группа], mail, report, seed, seed-new, seed-check, trade [группа], orders, logistics, fittings, consultations, trade-check.');
+  if (!validArguments || !['preflight','migrate','run','auth','mail','report','seed','seed-new','seed-check','trade','orders','logistics','fittings','consultations','account','collection','claims','trade-check'].includes(mode)) throw new Error('Допустимые режимы: preflight, migrate, run, auth [группа], mail, report, seed, seed-new, seed-check, trade [группа], orders, logistics, fittings, consultations, account, collection, claims, trade-check.');
   if (mode === 'report') {
     await access(playwright);
     const env = childEnvironment({ databaseUrl:'', authKey:'' }, tmpdir());
@@ -177,6 +178,7 @@ async function main() {
   Object.assign(process.env, env);
   const guardPid=await checkDatabase(settings.databaseUrl);
   if(interrupted)throw new Error('Запуск прерван.');
+  if(await restoreVisitWindow(client))console.log('QA VISIT: восстановлен часовой пояс после предыдущего прогона.');
   if (mode === 'migrate') {
     await command(prisma, ['migrate','deploy','--config',resolve(root,'prisma.config.ts')], env, runtime);
     await command(prisma, ['generate','--config',resolve(root,'prisma.config.ts')], env, runtime);
@@ -187,9 +189,10 @@ async function main() {
   await command(prisma, ['migrate','status','--config',resolve(root,'prisma.config.ts')], env, runtime);
   const paths=await storagePaths(root);
   env.UPLOADS_DIR=paths.uploads;
+  tradeManifestDir=resolve(paths.base,'trade-manifests');
   env.JM_ACCEPTANCE_GUARD_PID=String(guardPid);
   const task=resolve(root,'acceptance/fixtures/seed.mjs');
-  if(!['run','auth','mail','trade','orders','logistics','fittings','consultations','trade-check'].includes(mode)){
+  if(!['run','auth','mail','trade','orders','logistics','fittings','consultations','account','collection','claims','trade-check'].includes(mode)){
     await command(task,[mode],env,runtime);
     return;
   }
@@ -202,14 +205,31 @@ async function main() {
   env.JM_ACCEPTANCE_RUN_ID=current.runId;
   env.JM_ACCEPTANCE_MANIFEST=resolve(paths.manifests,current.runId+'.json');
   await access(playwright);
-  const groups=mode==='auth'?(selectedGroup?[selectedGroup]:authGroups):mode==='mail'?['mail']:mode==='trade'?(selectedGroup?[selectedGroup]:tradeGroups):mode==='orders'?['checkout','admin-orders','pickup']:mode==='logistics'?['delivery','transfers']:mode==='fittings'?['fittings']:mode==='consultations'?['consultations']:['smoke',...authGroups,'mail',...tradeGroups];
+  const groups=mode==='auth'?(selectedGroup?[selectedGroup]:authGroups):mode==='mail'?['mail']:mode==='trade'?(selectedGroup?[selectedGroup]:legacyTradeGroups):mode==='orders'?['checkout','admin-orders','pickup']:mode==='logistics'?['delivery','transfers']:mode==='fittings'?['fittings']:mode==='consultations'?['consultations']:['account','collection','claims'].includes(mode)?[mode]:['smoke',...authGroups,'mail',...tradeGroups];
   // Previous interrupted RUNNING markers are never reused; preserve history.
   await client.query(`UPDATE infrastructure_markers SET key=regexp_replace(key, ':RUNNING$', ':ABORTED') WHERE key LIKE $1 AND key LIKE '%:RUNNING'`,[tradePrefix+'%']);
   for(const group of groups){console.log('QA group: '+group);if(!tradeGroups.includes(group)){await runGroup(group,env);continue;}
     await assertQueueSafe();const id=randomBytes(16).toString('hex');await command(tradeTask,['seed',group,id],env,runtime);await waitDatabaseIdle();
     const childEnv={...env,JM_ACCEPTANCE_TRADE_ID:id,JM_ACCEPTANCE_TRADE_MANIFEST:resolve(paths.base,'trade-manifests',id+'.json')};
     const change=async(from,to)=>{const r=await client.query('UPDATE infrastructure_markers SET key=$2 WHERE key=$1',[tradeKey(id,group,from),tradeKey(id,group,to)]);if(r.rowCount!==1)throw new Error('ACCEPTANCE_TRADE: конфликт маркера.');};
-    await change('READY','RUNNING');let passed=false;try{for(const name of Object.keys(tradeCases[group])){if(interrupted)throw new Error('Запуск прерван.');await runGroup(group,childEnv,name);}passed=true;}finally{await change('RUNNING',passed?'COMPLETED':interrupted?'ABORTED':'FAILED');}
+    await change('READY','RUNNING');
+    let passed=false;
+    try{
+      for(const name of Object.keys(tradeCases[group])){
+        if(interrupted)throw new Error('Запуск прерван.');
+        const window=await beginVisitWindow(client,id,group,name);
+        if(window)console.log('QA VISIT: временное окно синтетического филиала; реальные часы сохранены.');
+        try{await runGroup(group,childEnv,name);}
+        finally{
+          if(window){
+            await waitDatabaseIdle();
+            await restoreVisitWindow(client,window);
+            console.log('QA VISIT: исходный часовой пояс восстановлен.');
+          }
+        }
+      }
+      passed=true;
+    }finally{await change('RUNNING',passed?'COMPLETED':interrupted?'ABORTED':'FAILED');}
   }
   console.log('Выбранные группы E2E пройдены. Это не полная приёмка этапа 08.');
 }

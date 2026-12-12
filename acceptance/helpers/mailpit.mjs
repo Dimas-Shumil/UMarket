@@ -1,6 +1,6 @@
 import { MAILPIT_URL,BASE_URL } from '../environment.mjs';
 import { poll } from './polling.mjs';
-export const subjects=Object.freeze({VERIFY_EMAIL:'Подтверждение электронной почты',RESET_PASSWORD:'Восстановление пароля',STAFF_INVITATION:'Приглашение в рабочий кабинет',STAFF_RESET_PASSWORD:'Восстановление рабочего доступа'});
+export const subjects=Object.freeze({ORDER_ACCOUNT_CLAIM:'Подтверждение привязки заказа',VERIFY_EMAIL:'Подтверждение электронной почты',RESET_PASSWORD:'Восстановление пароля',STAFF_INVITATION:'Приглашение в рабочий кабинет',STAFF_RESET_PASSWORD:'Восстановление рабочего доступа'});
 const routes={RESET_PASSWORD:'/reset-password',STAFF_INVITATION:'/admin/accept-invitation',STAFF_RESET_PASSWORD:'/admin/reset-password'};
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const emailPattern=/^[a-z0-9-]+@example\.test$/;
@@ -30,4 +30,11 @@ export async function expectNoNewMail(email,purpose,before,{window=2000,interval
 export async function tradeMessages(email,number,text){
  if(!emailPattern.test(email)||typeof number!=='string'||!number||typeof text!=='string'||!text)throw new Error('QA invalid trade mailbox filter');
  const result=[];for(let start=0;start<10000;start+=100){const q=new URLSearchParams({query:'to:'+email,start:String(start),limit:'100'});const page=await api('search?'+q);if(!Array.isArray(page.messages))throw new Error('QA Mailpit search schema');for(const m of page.messages.filter(m=>m.Subject==='Ювелирный Маркет — '+number&&m.To?.length===1&&m.To[0].Address?.toLowerCase()===email)){const full=await getMessage(m.ID);if(String(full.Text??'').includes(text)&&String(full.Text??'').includes(number))result.push(full);}if(page.messages.length<100)return result;}throw new Error('QA mailbox pagination limit');
+}
+
+export function extractOrderClaim(message,number){
+ const prefix='Заказ '+number+'. Код подтверждения (15 минут): ';
+ const text=String(message.Text??'').trim();
+ if(!text.startsWith(prefix)||!/^[-\w]{43}$/.test(text.slice(prefix.length)))throw new Error('QA invalid claim mail');
+ return text.slice(prefix.length);
 }

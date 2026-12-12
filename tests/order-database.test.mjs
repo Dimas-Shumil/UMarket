@@ -21,7 +21,7 @@ import {guestDigest,guestSecret,pickupCode} from '../services/order-access.servi
 import {sellInTransaction} from '../services/offline-sale.service.js';
 import {adminOrderOperation,quoteOrderPrice} from '../services/admin-order.service.js';
 import {claimCookie,requestOrderClaim,confirmOrderClaim} from '../services/account-claim.service.js';
-import {accountOrder as readAccountOrder,listAccount} from '../services/account.service.js';
+import {accountOrder as readAccountOrder,listAccount,listDocuments,accountDocument} from '../services/account.service.js';
 import {orderDetail,listOrders,deliveryQuoteHistory} from '../services/order-read.service.js';
 
 test('08.1: isolated PostgreSQL checkout, grouped holds, history, authorization and competing transactions',async t=>{
@@ -153,7 +153,13 @@ test('08.1: isolated PostgreSQL checkout, grouped holds, history, authorization 
  const confirmed=await fresh(multi.id);assert.equal(confirmed.status,'CONFIRMED');assert.equal(+confirmed.reserveUntil-+confirmed.confirmedAt,48*3600000);assert.deepEqual((await hold(multi)).map(h=>h.id).sort(),originalHolds);assert.ok((await hold(multi)).every(h=>h.phase==='CONFIRMED'&&h.status==='ACTIVE'));
  assert.equal((await action(multi,'PROCESS')).status,409);assert.equal((await action(multi,'ADMIN_CANCEL',{reason:'Тест отмены'})).status,200);
  // Same-branch pickup: historical price, code verification and all-or-nothing sale.
- const pa=await item(),pb=await item(),pickupBuyer=await buyer([pa,pb]),pickup=(await make(pickupBuyer,await payload(pickupBuyer))).row;
+ const pa=await item(),pb=await item();
+ // The same asset can legitimately document two distinct physical purchases.
+ await db.itemDocument.createMany({data:[pa,pb].map(it=>({itemId:it.id,assetId:asset.id,kind:'qa-description',caption:'QA document'}))});
+ const pickupBuyer=await buyer([pa,pb]),pickup=(await make(pickupBuyer,await payload(pickupBuyer))).row;
+ const orderDocs=await db.orderItemDocument.findMany({where:{orderItemId:{in:pickup.items.map(l=>l.id)}},orderBy:{id:'asc'}});assert.equal(orderDocs.length,2);
+ const dq={page:1,limit:1};assert.equal((await listDocuments(db,claimUser.profile.id,dq)).total,0);
+
  for(const l of pickup.items)assert.equal((await action(pickup,'CONFIRM',{lineId:l.id},sa.session)).status,200);
  await assert.rejects(db.order.update({where:{id:pickup.id},data:{status:'READY_FOR_PICKUP',version:{increment:1}}}));
  await db.item.update({where:{id:pa.id},data:{priceKopecks:9000n,version:{increment:1}}});
@@ -167,6 +173,16 @@ test('08.1: isolated PostgreSQL checkout, grouped holds, history, authorization 
  const lastSale=[pa.id,pb.id].sort()[1];await sql.query(`CREATE FUNCTION fail_sale82_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW."itemId"='${lastSale}'::uuid THEN RAISE EXCEPTION 'test rollback'; END IF; RETURN NEW; END $$; CREATE TRIGGER fail_sale82_test BEFORE INSERT ON "OfflineSale" FOR EACH ROW EXECUTE FUNCTION fail_sale82_test();`);
  try{await assert.rejects(adminOrderOperation(db,sa.session,pickup.id,'COMPLETE',saleRequest,'test82',crypt));assert.equal((await fresh(pickup.id)).status,'READY_FOR_PICKUP');assert.equal(await db.offlineSale.count({where:{itemId:{in:[pa.id,pb.id]}}}),0);assert.ok((await hold(pickup)).every(h=>h.status==='ACTIVE'));}finally{await sql.query('DROP TRIGGER fail_sale82_test ON "OfflineSale"; DROP FUNCTION fail_sale82_test();');}
  const completed=await Promise.all([db,db2].map(client=>adminOrderOperation(client,sa.session,pickup.id,'COMPLETE',saleRequest,'test82',crypt)));assert.ok(completed.every(r=>r.status===200));assert.equal((await fresh(pickup.id)).status,'COMPLETED');assert.equal(await db.offlineSale.count({where:{itemId:{in:[pa.id,pb.id]}}}),2);assert.equal(await db.item.count({where:{id:{in:[pa.id,pb.id]},status:'SOLD'}}),2);assert.ok((await hold(pickup)).every(h=>h.status==='COMPLETED'));assert.equal((await action(pickup,'ADMIN_CANCEL',{reason:'Тест отмены'})).status,409);
+ // A completed guest order enters the account only through its normal claim.
+ const saleDocs=await db.offlineSaleDocument.findMany({where:{sale:{itemId:{in:[pa.id,pb.id]}}},orderBy:{id:'asc'}});assert.equal(saleDocs.length,2);
+ assert.equal((await listDocuments(db,claimUser.profile.id,dq)).total,0);
+ await claimCookie(db,claimed.session,pickup.id,guestSecret(crypt,pickup.id),crypt);
+ const firstDoc=await listDocuments(db,claimUser.profile.id,dq),secondDoc=await listDocuments(db,claimUser.profile.id,{...dq,page:2}),lastDoc=await listDocuments(db,claimUser.profile.id,{...dq,page:3});
+ for(const pg of [firstDoc,secondDoc,lastDoc])assert.equal(pg.total,2);
+ assert.deepEqual([...firstDoc.rows,...secondDoc.rows].map(r=>r.id),saleDocs.map(r=>r.id));assert.deepEqual(lastDoc.rows,[]);
+ assert.equal((await listDocuments(db,account.profile.id,dq)).total,0);
+ for(const d of [...orderDocs,...saleDocs]){assert.equal((await accountDocument(db,claimUser.profile.id,d.id)).assetId,asset.id);await assert.rejects(accountDocument(db,account.profile.id,d.id),e=>e.status===404);}
+ assert.equal(await db.orderItemDocument.count({where:{id:{in:orderDocs.map(r=>r.id)}}}),2);assert.equal(await db.offlineSaleDocument.count({where:{id:{in:saleDocs.map(r=>r.id)}}}),2);
  // Missing item stays out of the catalog; unsafe payment does not release the group.
  const missing=await item(),other=await item(),badBuyer=await buyer([missing,other]),bad=(await make(badBuyer,await payload(badBuyer))).row;
  assert.equal((await action(bad,'REJECT',{lineId:bad.items.find(l=>l.itemId===missing.id).id,reason:'Не найдено при проверке',cancelReason:'ITEM_UNAVAILABLE'},sa.session)).status,200);assert.equal((await fresh(bad.id)).status,'CANCELLED');assert.equal((await db.item.findUniqueOrThrow({where:{id:missing.id}})).status,'INSPECTION');assert.equal(await available(other),1);
