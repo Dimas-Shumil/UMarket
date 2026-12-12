@@ -7,7 +7,9 @@ const safeLocation=loc=>loc&&/^[a-z0-9-]+(?:\.(?:spec|test))?\.mjs$/i.test(basen
 // Classify in memory, export only fixed labels, never raw error text.
 function failureCategory(error){
  const message=typeof error?.message==='string'?error.message:'';
- const http=message.match(/^(?:Error: )?QA_HTTP (STAFF_ME|STAFF_EMPLOYEES|STAFF_ALLOWED_ITEM|STAFF_DENIED_ITEM|STAFF_RELOAD|STAFF_LOGOUT|AUTH_CONTEXT|AUTH_STATUS|TRADE_CONTEXT|TRADE_REQUEST|CHECKOUT_QUOTE|CHECKOUT_SUBMIT|FITTING_SUBMIT|FITTING_CANCEL) expected=([1-5]\d{2}) actual=([1-5]\d{2})$/);
+ const http=message.match(/^(?:Error: )?QA_HTTP (STAFF_ME|STAFF_EMPLOYEES|STAFF_ALLOWED_ITEM|STAFF_DENIED_ITEM|STAFF_RELOAD|STAFF_LOGOUT|AUTH_CONTEXT|AUTH_STATUS|TRADE_CONTEXT|TRADE_REQUEST|CHECKOUT_QUOTE|CHECKOUT_SUBMIT|FITTING_SUBMIT|FITTING_CANCEL|RACE_CONTEXT|SECURITY) expected=([1-5]\d{2}) actual=([1-5]\d{2})$/);
+ const race=message.match(/^(?:Error: )?QA_RACE unexpected statuses: ([1-5]\d{2}(?:,[1-5]\d{2}){1,2})$/);
+ if(race)return `RACE HTTP ${race[1]}`;
  if(http)return `HTTP ${http[1]} expected=${http[2]} actual=${http[3]}`;
  const stage=message.match(/^(?:Error: )?QA_CHECKOUT (QUOTE_READY|CHECKOUT_QUOTE|QUOTE_CONFIRM_LABEL|SUBMIT_READY|CHECKOUT_SUBMIT|ORDER_RENDERED)$/);
  if(stage)return `CHECKOUT ${stage[1]}`;

@@ -159,7 +159,7 @@ async function runGroup(group,env,caseName){
 async function main() {
   const selectedGroup=process.argv[3];
   const validArguments=process.argv.length===3||(process.argv.length===4&&((mode==='auth'&&authGroups.includes(selectedGroup))||(mode==='trade'&&tradeGroups.includes(selectedGroup))));
-  if (!validArguments || !['preflight','migrate','run','auth','mail','report','seed','seed-new','seed-check','trade','orders','logistics','fittings','consultations','account','collection','claims','trade-check'].includes(mode)) throw new Error('Допустимые режимы: preflight, migrate, run, auth [группа], mail, report, seed, seed-new, seed-check, trade [группа], orders, logistics, fittings, consultations, account, collection, claims, trade-check.');
+  if (!validArguments || !['preflight','migrate','run','auth','mail','report','seed','seed-new','seed-check','trade','orders','logistics','fittings','consultations','account','collection','claims','security','concurrency','trade-check'].includes(mode)) throw new Error('Допустимые режимы: preflight, migrate, run, auth [группа], mail, report, seed, seed-new, seed-check, trade [группа], orders, logistics, fittings, consultations, account, collection, claims, security, concurrency, trade-check.');
   if (mode === 'report') {
     await access(playwright);
     const env = childEnvironment({ databaseUrl:'', authKey:'' }, tmpdir());
@@ -192,7 +192,7 @@ async function main() {
   tradeManifestDir=resolve(paths.base,'trade-manifests');
   env.JM_ACCEPTANCE_GUARD_PID=String(guardPid);
   const task=resolve(root,'acceptance/fixtures/seed.mjs');
-  if(!['run','auth','mail','trade','orders','logistics','fittings','consultations','account','collection','claims','trade-check'].includes(mode)){
+  if(!['run','auth','mail','trade','orders','logistics','fittings','consultations','account','collection','claims','security','concurrency','trade-check'].includes(mode)){
     await command(task,[mode],env,runtime);
     return;
   }
@@ -205,7 +205,7 @@ async function main() {
   env.JM_ACCEPTANCE_RUN_ID=current.runId;
   env.JM_ACCEPTANCE_MANIFEST=resolve(paths.manifests,current.runId+'.json');
   await access(playwright);
-  const groups=mode==='auth'?(selectedGroup?[selectedGroup]:authGroups):mode==='mail'?['mail']:mode==='trade'?(selectedGroup?[selectedGroup]:legacyTradeGroups):mode==='orders'?['checkout','admin-orders','pickup']:mode==='logistics'?['delivery','transfers']:mode==='fittings'?['fittings']:mode==='consultations'?['consultations']:['account','collection','claims'].includes(mode)?[mode]:['smoke',...authGroups,'mail',...tradeGroups];
+  const groups=mode==='auth'?(selectedGroup?[selectedGroup]:authGroups):mode==='mail'?['mail']:mode==='trade'?(selectedGroup?[selectedGroup]:legacyTradeGroups):mode==='orders'?['checkout','admin-orders','pickup']:mode==='logistics'?['delivery','transfers']:mode==='fittings'?['fittings']:mode==='consultations'?['consultations']:['account','collection','claims','security','concurrency'].includes(mode)?[mode]:['smoke',...authGroups,'mail',...tradeGroups];
   // Previous interrupted RUNNING markers are never reused; preserve history.
   await client.query(`UPDATE infrastructure_markers SET key=regexp_replace(key, ':RUNNING$', ':ABORTED') WHERE key LIKE $1 AND key LIKE '%:RUNNING'`,[tradePrefix+'%']);
   for(const group of groups){console.log('QA group: '+group);if(!tradeGroups.includes(group)){await runGroup(group,env);continue;}

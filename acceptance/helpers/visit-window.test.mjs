@@ -5,9 +5,9 @@ import {tradeCases,tradeKey} from '../fixtures/trade-definitions.mjs';
 import {visitInHours,validVisit} from '../../services/fitting-policy.js';
 import {visitBranch,visitOffset,visitMarker,parseVisitMarker,beginVisitWindow,restoreVisitWindow} from './visit-window.mjs';
 const run='a'.repeat(32),original='Asia/Krasnoyarsk';
-test('visit windows apply to exactly the four physical check-in scenarios',()=>{
+test('visit windows apply to only the seven physical check-in scenarios',()=>{
  const enabled=Object.entries(tradeCases).flatMap(([g,cs])=>Object.keys(cs).map(c=>[g,c,visitBranch(g,c)])).filter(x=>x[2]);
- assert.deepEqual(enabled,[['fittings','visit','C'],['fittings','sale','A'],['account','fittingvisit','A'],['collection','fittingpurchase','A']]);
+ assert.deepEqual(enabled,[['fittings','visit','C'],['fittings','sale','A'],['account','fittingvisit','A'],['collection','fittingpurchase','A'],['concurrency','checkin','A'],['concurrency','expiry','A'],['concurrency','fittingsale','A']]);
 });
 test('every UTC hour and weekday has a real, sufficiently long branch opening window',()=>{
  for(const d of branchDefinitions)for(let day=1;day<=7;day++)for(let hour=0;hour<24;hour++)for(const minute of [0,59]){
@@ -25,7 +25,7 @@ test('visit journal is canonical, bounded, and rejects malformed offsets and sco
  for(const key of [`qa-visit-zone-v1:${run}:A:13`,`qa-visit-zone-v1:${run}:A:-12`,`qa-visit-zone-v1:${run}:A:01`,`qa-visit-zone-v1:${run}:A:-0`,`qa-visit-zone-v1:${run}:E:1`])assert.throws(()=>parseVisitMarker(key),/ACCEPTANCE_VISIT/);
 });
 // Model the transaction and its journal without connecting to any database.
-function db({guard=true,state='RUNNING',group='account',present=true,zone=original,journal=null,failUpdate=false,failDelete=false}={}){
+function db({guard=true,locked=true,busy=false,state='RUNNING',group='account',present=true,zone=original,journal=null,failUpdate=false,failDelete=false}={}){
  const d=branchDefinitions[0],calls=[],data={zone,journal};let before;
  return {calls,data,setState(v){state=v;},async query(sql,args=[]){
   calls.push(sql);
@@ -33,7 +33,7 @@ function db({guard=true,state='RUNNING',group='account',present=true,zone=origin
   if(sql==='COMMIT'){before=null;return {};}
   if(sql==='ROLLBACK'){Object.assign(data,before);before=null;return {};}
   if(sql.includes('to_regclass'))return {rows:[{present}]};
-  if(sql.includes('pg_backend_pid'))return {rows:[{database:guard?'jewelry_market_acceptance':'jewelry_market',role:'jewelry_market_acceptance',session_role:'jewelry_market_acceptance',address:'127.0.0.1',port:5432,locked:true,busy:false}]};
+  if(sql.includes('pg_backend_pid'))return {rows:[{database:guard?'jewelry_market_acceptance':'jewelry_market',role:'jewelry_market_acceptance',session_role:'jewelry_market_acceptance',address:'127.0.0.1',port:5432,locked,busy}]};
   if(sql.includes('SELECT key FROM infrastructure_markers'))return {rows:args[0].startsWith('qa-visit-zone')?(data.journal?[{key:data.journal}]:[]):[{key:tradeKey(run,group,state)}]};
   if(sql.includes('FROM "Branch" b'))return {rows:[{id:'qa-branch',name:d.name,address:d.address,city:'Абакан',description:'Синтетический филиал QA',timezone:data.zone,active:true,publicSlug:d.code,hours:7,matched:7,contact:1,contacts:1}]};
   if(sql.includes('clock_timestamp'))return {rows:[{now:new Date('2026-12-12T13:00:00Z')}]};
@@ -52,7 +52,7 @@ test('a previous interrupted or failed visit is recovered before the next run',a
  const fresh=db({present:false});assert.equal(await restoreVisitWindow(fresh),false);
 });
 test('wrong database, foreign marker, mismatched zone and failed writes are fail-closed',async()=>{
- for(const options of [{guard:false},{state:'READY'},{group:'claims'},{zone:'UTC'},{failUpdate:true}]){const c=db(options),before={...c.data};await assert.rejects(beginVisitWindow(c,run,'account','fittingvisit'),/ACCEPTANCE_VISIT/);assert.deepEqual(c.data,before);}
+ for(const options of [{guard:false},{locked:false},{busy:true},{state:'READY'},{group:'claims'},{zone:'UTC'},{failUpdate:true}]){const c=db(options),before={...c.data};await assert.rejects(beginVisitWindow(c,run,'account','fittingvisit'),/ACCEPTANCE_VISIT/);assert.deepEqual(c.data,before);}
  for(const options of [{zone:'UTC'},{state:'COMPLETED',zone:'Etc/GMT+1'},{failDelete:true,zone:'Etc/GMT+1'}]){const c=db({journal:visitMarker(run,'A',-1),...options}),before={...c.data};await assert.rejects(restoreVisitWindow(c),/ACCEPTANCE_VISIT/);assert.deepEqual(c.data,before);}
  const c=db();assert.equal(await beginVisitWindow(c,run,'claims','offline'),null);assert.equal(c.calls.length,0);
 });

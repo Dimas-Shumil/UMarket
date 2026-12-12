@@ -4,7 +4,7 @@ import {DATABASE,ROLE} from '../environment.mjs';
 
 // Only physical check-in scenarios need the branch to be open right now.
 // Real PostgreSQL time, deadlines, service policies and branch hours stay intact.
-const visits=Object.freeze({fittings:['visit','sale'],account:['fittingvisit'],collection:['fittingpurchase']});
+const visits=Object.freeze({fittings:['visit','sale'],account:['fittingvisit'],collection:['fittingpurchase'],concurrency:['checkin','expiry','fittingsale']});
 const original='Asia/Krasnoyarsk',prefix='qa-visit-zone-v1:';
 const fail=()=>{throw new Error('ACCEPTANCE_VISIT: не подтверждён безопасный контур времени примерки; изменения запрещены.');};
 export function visitBranch(group,name){
