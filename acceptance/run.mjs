@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parse } from 'dotenv';
 import { assertOtherDatabasesBlocked } from './database-guard.mjs';
+import { scenarioPattern } from './helpers/scenario-accounts.mjs';
+import { startGate } from './helpers/smtp-gate.mjs';
 import { storagePaths } from './helpers/storage.mjs';
 import { selectRun, runPrefix } from './fixtures/lifecycle.mjs';
 import { acceptanceSettings, childEnvironment, assertDatabaseIdentity, BASE_URL, MAILPIT_URL } from './environment.mjs';
@@ -15,7 +17,8 @@ const playwright = resolve(root, 'node_modules/@playwright/test/cli.js');
 const prisma = resolve(root, 'node_modules/prisma/build/index.js');
 const config = resolve(root, 'acceptance/playwright.config.mjs');
 const mode = process.argv[2];
-let runtime, client, server;
+let runtime, client, server, serverDone, gate;
+const childDone=new Map();
 const children = new Set();
 let interrupted = false;
 
@@ -25,9 +28,9 @@ function stopChildren() {
 }
 process.once('SIGINT', stopChildren);
 process.once('SIGTERM', stopChildren);
-function launch(file, args, env, cwd, capture = false) {
+function launch(file, args, env, cwd, capture = false, quiet = false) {
   if (interrupted) throw new Error('Запуск прерван.');
-  const child = spawn(process.execPath, [file, ...args], { cwd, env, stdio: capture ? ['ignore','pipe','inherit'] : 'inherit', windowsHide: true });
+  const child = spawn(process.execPath, [file, ...args], { cwd, env, stdio: capture ? ['ignore','pipe',quiet?'ignore':'inherit'] : quiet?'ignore':'inherit', windowsHide: true });
   children.add(child);
   const done = new Promise((resolve, reject) => {
     child.once('error', reject);
@@ -35,7 +38,8 @@ function launch(file, args, env, cwd, capture = false) {
   });
   // Avoid unhandled rejection while waiting for server readiness.
   done.catch(() => {});
-  done.then(() => children.delete(child), () => children.delete(child));
+  childDone.set(child,done);
+  done.then(() => {children.delete(child);childDone.delete(child);}, () => {children.delete(child);childDone.delete(child);});
   return { child, done };
 }
 async function command(file, args, env, cwd) {
@@ -67,19 +71,23 @@ async function checkDatabase(url) {
 async function checkMailpit(env) {
   const response = await fetch(`${MAILPIT_URL}/api/v1/messages?limit=1`, { redirect: 'error', signal: AbortSignal.timeout(5000) });
   if (!response.ok || !Array.isArray((await response.json()).messages)) throw new Error('Mailpit API недоступен.');
+  const configResponse=await fetch(`${MAILPIT_URL}/api/v1/webui`,{redirect:'error',signal:AbortSignal.timeout(5000)});
+  if(!configResponse.ok)throw new Error('Mailpit API: не подтверждена конфигурация relay.');
+  const ui=await configResponse.json();
+  if(ui.MessageRelay?.Enabled!==false||ui.ChaosEnabled===true)throw new Error('Mailpit API: требуется отключённый relay и Chaos.');
   const { default: nodemailer } = await import('nodemailer');
   const { smtpSettings } = await import('../config/mail.js');
   const transport = nodemailer.createTransport(smtpSettings({ NODE_ENV: 'development' }, env));
   try { await transport.verify(); } finally { transport.close(); }
   console.log('Mailpit: локальные HTTP API и SMTP/Nodemailer доступны.');
 }
-async function startServer(env) {
-  const running = launch(resolve(root, 'server.js'), [], env, runtime, true);
-  server = running.child;
+async function startServer(env,quiet=false) {
+  const running = launch(resolve(root, 'server.js'), [], env, runtime, true,quiet);
+  server = running.child;serverDone=running.done;
   let output = '';
   let ready = false;
   server.stdout.on('data', chunk => {
-    process.stdout.write(chunk);
+    if(!quiet)process.stdout.write(chunk);
     output = (output + chunk.toString()).slice(-4096);
     if (output.includes('Сервер запущен: http://localhost:3001/')) ready = true;
   });
@@ -98,19 +106,54 @@ async function startServer(env) {
   }
   throw new Error('Сервер приёмки не стал готов за 60 секунд.');
 }
-async function cleanup() {
-  const pending = [...children];
-  for (const child of pending) if (child.exitCode === null && child.signalCode === null) child.kill();
-  await Promise.all(pending.map(async child => {
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    await Promise.race([new Promise(resolve => child.once('close', resolve)), delay(3000)]);
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-  }));
-  await client?.end().catch(() => {});
-  if (runtime) await rm(runtime, { recursive:true, force:true, maxRetries:3, retryDelay:200 }).catch(() => console.warn('Не удалось удалить временный каталог приёмки; рабочие uploads не затрагивались.'));
+async function stopChild(child,done){
+  if(!child||!done)return;
+  if(child.exitCode===null&&child.signalCode===null)child.kill();
+  if(!await Promise.race([done.then(()=>true,()=>true),delay(12000,false,{ref:false})])){
+    child.kill('SIGKILL');if(!await Promise.race([done.then(()=>true,()=>true),delay(5000,false,{ref:false})]))throw new Error('ACCEPTANCE_PROCESS: дочерний процесс не завершился.');
+  }
+}
+async function stopServer(){await stopChild(server,serverDone);server=undefined;serverDone=undefined;}
+async function waitDatabaseIdle(){
+  const end=Date.now()+15000;do{const {rows:[r]}=await client.query('SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()');if(r.n===0)return;await delay(250);}while(Date.now()<end);
+  throw new Error('ACCEPTANCE_PROCESS: подключения приёмки не закрылись.');
+}
+async function cleanup(){
+  try{await Promise.all([...children].map(child=>stopChild(child,childDone.get(child))));if(gate){await gate.close();gate=undefined;}}
+  catch{console.error('ACCEPTANCE_PROCESS: завершение дочерних процессов не подтверждено.');process.exitCode=1;}
+  await client?.end().catch(()=>{});
+  if(runtime)await rm(runtime,{recursive:true,force:true,maxRetries:3,retryDelay:200}).catch(()=>console.warn('Не удалось удалить временный каталог приёмки; рабочие uploads не затрагивались.'));
+}
+const authGroups=['customer-registration','customer-auth','customer-recovery','staff-auth','staff-auth-staff','staff-invitation','rate-limit'];
+async function assertQueueSafe(){
+ const {rows:[r]}=await client.query(`SELECT count(*)::int AS n FROM "OutboxMessage" o LEFT JOIN "AuthChallenge" c ON c.id::text=o."operationId" WHERE o.status IN ('PENDING','PROCESSING') AND (o.kind='ORDER_ACCOUNT_CLAIM' OR (o.kind='AUTH_EMAIL' AND (c.id IS NULL OR c."targetEmail" !~ $1)))`,[scenarioPattern]);
+ if(r.n)throw new Error('ACCEPTANCE_MAIL: обнаружены посторонние активные почтовые задания. Операции запрещены.');
+ // The worker uses the encrypted payload address, not targetEmail. Verify both before any server starts.
+ const {rows}=await client.query(`SELECT o.payload,c."targetEmail" FROM "OutboxMessage" o JOIN "AuthChallenge" c ON c.id::text=o."operationId" WHERE o.status IN ('PENDING','PROCESSING') AND o.kind='AUTH_EMAIL'`);
+ const {security}=await import('../config/auth.js');const crypto=security(process.env.AUTH_MASTER_KEY);
+ for(const row of rows){let address;try{address=crypto.open(row.payload).address;}catch{throw new Error('ACCEPTANCE_MAIL: повреждённая активная почтовая нагрузка.');}if(address!==row.targetEmail||!new RegExp(scenarioPattern).test(address))throw new Error('ACCEPTANCE_MAIL: получатель активного задания не соответствует сценарию.');}
+
+}
+async function waitQueueIdle(){const end=Date.now()+90000;do{await assertQueueSafe();const {rows:[r]}=await client.query(`SELECT count(*)::int AS n FROM "OutboxMessage" WHERE status IN ('PENDING','PROCESSING') AND kind IN ('AUTH_EMAIL','ORDER_ACCOUNT_CLAIM')`);if(r.n===0)return;await delay(500);}while(Date.now()<end);throw new Error('ACCEPTANCE_MAIL: остались незавершённые почтовые задания. SMTP-отказ не включён.');}
+async function runGroup(group,env){
+ const childEnv={...env,JM_ACCEPTANCE_GROUP:group};const sensitive=group!=='smoke';
+ await assertQueueSafe();
+ if(group==='mail'){gate=await startGate(runtime);childEnv.SMTP_PORT=String(gate.port);childEnv.JM_ACCEPTANCE_SMTP_GATE=gate.file;}
+ try{
+   await startServer(childEnv,sensitive);if(group==='mail')await waitQueueIdle();
+   if(!sensitive){await command(playwright,['test','--config',config],childEnv,runtime);return;}
+   const dir=resolve(root,'tmp/acceptance-reports');await mkdir(dir,{recursive:true});const reportPath=resolve(dir,group+'.json');await rm(reportPath,{force:true});await rm(resolve(dir,group+'.html'),{force:true});
+   const {done}=launch(playwright,['test','--config',config],childEnv,runtime,false,true);const result=await done;
+   let report;try{report=JSON.parse(await readFile(reportPath,'utf8'));}catch{throw new Error(`ACCEPTANCE_REPORT: ${group}: безопасный отчёт не создан.`);}
+   console.log(`QA ${group}: ${report.status}; проверок: ${report.tests.length}`);
+   for(const row of report.tests)console.log(`  ${row.status}: ${row.title}${row.failure?' — '+row.failure:''}`);
+   if(result.code!==0||report.status!=='passed'||!report.tests.length||interrupted)throw new Error(`ACCEPTANCE_TEST: ${group}: проверьте безопасный отчёт tmp/acceptance-reports/${group}.html.`);
+ }finally{await stopServer();if(gate){await gate.close();gate=undefined;}await waitDatabaseIdle();}
 }
 async function main() {
-  if (process.argv.length !== 3 || !['preflight','migrate','run','report','seed','seed-new','seed-check'].includes(mode)) throw new Error('Допустимые режимы: preflight, migrate, run, report, seed, seed-new, seed-check.');
+  const selectedGroup=process.argv[3];
+  const validArguments=process.argv.length===3||(process.argv.length===4&&mode==='auth'&&authGroups.includes(selectedGroup));
+  if (!validArguments || !['preflight','migrate','run','auth','mail','report','seed','seed-new','seed-check'].includes(mode)) throw new Error('Допустимые режимы: preflight, migrate, run, auth [группа], mail, report, seed, seed-new, seed-check.');
   if (mode === 'report') {
     await access(playwright);
     const env = childEnvironment({ databaseUrl:'', authKey:'' }, tmpdir());
@@ -141,7 +184,7 @@ async function main() {
   env.UPLOADS_DIR=paths.uploads;
   env.JM_ACCEPTANCE_GUARD_PID=String(guardPid);
   const task=resolve(root,'acceptance/fixtures/seed.mjs');
-  if(mode!=='run'){
+  if(!['run','auth','mail'].includes(mode)){
     await command(task,[mode],env,runtime);
     return;
   }
@@ -152,9 +195,9 @@ async function main() {
   env.JM_ACCEPTANCE_RUN_ID=current.runId;
   env.JM_ACCEPTANCE_MANIFEST=resolve(paths.manifests,current.runId+'.json');
   await access(playwright);
-  await startServer(env);
-  await command(playwright, ['test','--config',config], env, runtime);
-  console.log('Smoke и fixtures-проверки выполнены. Это не полная приёмка этапа 08.');
+  const groups=mode==='auth'?(selectedGroup?[selectedGroup]:authGroups):mode==='mail'?['mail']:['smoke',...authGroups,'mail'];
+  for(const group of groups){console.log('QA group: '+group);await runGroup(group,env);}
+  console.log('Выбранные группы E2E пройдены. Это не полная приёмка этапа 08.');
 }
 try { await main(); }
 catch (error) {
