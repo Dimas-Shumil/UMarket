@@ -1,5 +1,6 @@
 import {mkdir,writeFile} from 'node:fs/promises';
 import {basename,join} from 'node:path';
+import {safeRequestFailureCategory} from '../helpers/browser-health.mjs';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safeLocation=loc=>loc&&/^[a-z0-9-]+(?:\.(?:spec|test))?\.mjs$/i.test(basename(loc.file??''))?`${basename(loc.file)}:${Number(loc.line)||0}`:'';
 // Deliberate allowlist. Never serialize errors, steps, stdout/stderr, attachments,
@@ -7,6 +8,11 @@ const safeLocation=loc=>loc&&/^[a-z0-9-]+(?:\.(?:spec|test))?\.mjs$/i.test(basen
 // Classify in memory, export only fixed labels, never raw error text.
 function failureCategory(error){
  const message=typeof error?.message==='string'?error.message:'';
+ const requestFailure=safeRequestFailureCategory(message);if(requestFailure)return requestFailure;
+ const contrast=message.match(/^(?:Error: )?QA_UI (CONTRAST_COVERAGE|CONTRAST) route=(LOGIN|DELIVERY|CATALOG)(?:\s|$)/);
+ if(contrast)return `UI ${contrast[1]} route=${contrast[2]}`;
+ const ui=message.match(/^(?:Error: )?QA_UI (DOCUMENT_OVERFLOW|CONTROL_OVERFLOW|IMAGE_NOT_READY|MISSING_LABEL|CONTRAST_COVERAGE|CONTRAST|HISTORY_UNAVAILABLE|FOCUS_ESCAPE|EXTERNAL_LINK|MISSING_ANCHOR|UNKNOWN_ROUTE|LINK_STATUS|REDIRECT_TARGET|PAGE_ERROR|CONSOLE_ERROR|REQUEST_FAILED|EXTERNAL_REQUEST|EXTERNAL_RESPONSE|INVALID_URL|HTTP_[45]\d{2})(?:\s|$)/);
+ if(ui)return `UI ${ui[1]}`;
  const http=message.match(/^(?:Error: )?QA_HTTP (STAFF_ME|STAFF_EMPLOYEES|STAFF_ALLOWED_ITEM|STAFF_DENIED_ITEM|STAFF_RELOAD|STAFF_LOGOUT|AUTH_CONTEXT|AUTH_STATUS|TRADE_CONTEXT|TRADE_REQUEST|CHECKOUT_QUOTE|CHECKOUT_SUBMIT|FITTING_SUBMIT|FITTING_CANCEL|RACE_CONTEXT|SECURITY) expected=([1-5]\d{2}) actual=([1-5]\d{2})$/);
  const race=message.match(/^(?:Error: )?QA_RACE unexpected statuses: ([1-5]\d{2}(?:,[1-5]\d{2}){1,2})$/);
  if(race)return `RACE HTTP ${race[1]}`;
@@ -39,13 +45,28 @@ function failureLocation(error){
 }
 export function safeRow(test,result){
  const location=failureLocation(result.error),category=failureCategory(result.error);
- return {title:test.title,source:safeLocation(test.location),status:result.status,duration:Math.round(result.duration),failure:result.status==='passed'?'':category?`${location} [${category}]`:location};
+ const viewports=(result.steps??[]).filter(s=>/^VIEWPORT_(1920|1440|1280|768|390|360|320|1024|844)$/.test(s.title)).map(s=>({width:Number(s.title.slice(9)),status:s.error?'failed':'passed'}));
+ // Only allow static browser route labels and selected widths, never actual URLs/IDs.
+ const browserStep=(result.steps??[]).find(s=>s.error&&/^BROWSER_ROUTE_(CATALOG|PRODUCT|FAVORITES|CART|CHECKOUT|ACCOUNT_ORDERS|ACCOUNT_ORDER_DETAIL|ACCOUNT_COLLECTION|ACCOUNT_COLLECTION_DETAIL|ACCOUNT_DOCUMENTS)_(1280|1440|390|360)$/.test(s.title));
+ const scope=browserStep?.title.match(/^BROWSER_ROUTE_(.+)_(\d+)$/);
+ const suffix=scope?` [route: ${scope[1]}, viewport: ${scope[2]}]`:'';
+ return {title:test.title,source:safeLocation(test.location),status:result.status,duration:Math.round(result.duration),failure:result.status==='passed'?'':(category?`${location} [${category}]`:location)+suffix,...(viewports.length&&{viewports})};
 }
-export function renderReport(group,status,rows){return `<!doctype html><html lang="ru"><meta charset="utf-8"><title>UMarket QA ${esc(group)}</title><style>body{font:16px system-ui;margin:32px;color:#24302a}table{border-collapse:collapse;width:100%}td,th{padding:10px;text-align:left;border-bottom:1px solid #ddd}h1{font-size:24px}.passed{color:#17683b}.failed,.timedOut{color:#a62323}</style><h1>UMarket — ${esc(group)}</h1><p>Результат: ${esc(status)}. Только разрешённые диагностические поля; секреты, ошибки и вложения не экспортируются.</p><table><thead><tr><th>Тест</th><th>Результат</th><th>мс</th><th>Исходник</th><th>Место ошибки</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.title)}</td><td class="${esc(r.status)}">${esc(r.status)}</td><td>${r.duration}</td><td>${esc(r.source)}</td><td>${esc(r.failure)}</td></tr>`).join('')}</tbody></table></html>`;}
+export function renderReport(group,status,rows){return `<!doctype html><html lang="ru"><meta charset="utf-8"><title>UMarket QA ${esc(group)}</title><style>body{font:16px system-ui;margin:32px;color:#24302a}table{border-collapse:collapse;width:100%}td,th{padding:10px;text-align:left;border-bottom:1px solid #ddd}h1{font-size:24px}.passed{color:#17683b}.failed,.timedOut{color:#a62323}</style><h1>UMarket — ${esc(group)}</h1><p>Результат: ${esc(status)}. Только разрешённые диагностические поля; секреты, ошибки и вложения не экспортируются.</p><table><thead><tr><th>Тест</th><th>Результат</th><th>мс</th><th>Исходник</th><th>Место ошибки</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.title)}</td><td class="${esc(r.status)}">${esc(r.status)}</td><td>${r.duration}</td><td>${esc(r.source)}</td><td>${esc(r.failure)}${(r.viewports??[]).map(v=>`<div>${v.width}: ${esc(v.status)}</div>`).join('')}</td></tr>`).join('')}</tbody></table></html>`;}
+// Global discovery/runner errors have no test row. Export fixed categories only.
+export function globalErrorCategory(error){
+ const message=typeof error?.message==='string'?error.message:'';
+ if(/first argument must use the object destructuring pattern/i.test(message))return 'FIXTURE_SIGNATURE';
+ if(/no tests found/i.test(message))return 'NO_TESTS_FOUND';
+ if(/unknown parameter|unknown fixture/i.test(message))return 'UNKNOWN_FIXTURE';
+ if(/cannot find module|cannot find package|ERR_MODULE_NOT_FOUND/i.test(message))return 'MODULE_LOAD';
+ if(/syntaxerror|unexpected token/i.test(message))return 'SYNTAX';
+ return 'RUNNER_ERROR';
+}
 export default class SafeReporter{
- constructor({directory,group}){this.directory=directory;this.group=group;this.rows=[];this.errors=0;}
+ constructor({directory,group}){this.directory=directory;this.group=group;this.rows=[];this.errors=0;this.categories=new Set();}
  printsToStdio(){return true;}
  onTestEnd(test,result){this.rows.push(safeRow(test,result));}
- onError(){this.errors++;}
- async onEnd(result){await mkdir(this.directory,{recursive:true});const report={group:this.group,status:result.status,globalErrors:this.errors,tests:this.rows};await writeFile(join(this.directory,this.group+'.json'),JSON.stringify(report,null,2));await writeFile(join(this.directory,this.group+'.html'),renderReport(this.group,result.status,this.rows));}
+ onError(error){this.errors++;this.categories.add(globalErrorCategory(error));}
+ async onEnd(result){await mkdir(this.directory,{recursive:true});const report={group:this.group,status:result.status,globalErrors:this.errors,globalErrorCategories:[...this.categories],tests:this.rows};await writeFile(join(this.directory,this.group+'.json'),JSON.stringify(report,null,2));await writeFile(join(this.directory,this.group+'.html'),renderReport(this.group,result.status,this.rows).replace('<table>',`<p>Global errors: ${this.errors}; ${esc([...this.categories].join(', '))}</p><table>`));}
 }

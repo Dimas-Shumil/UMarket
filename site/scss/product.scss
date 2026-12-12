@@ -6,6 +6,7 @@
 .product-photo img {width:100%;height:100%;object-fit:contain;}
 .product-photo-note {font-size:.75rem;color:var(--ink-muted);padding:12px 0;}
 .product-info {position:sticky;top:calc(var(--header-top) + var(--header-size) + 20px);padding:12px 0 0;}
+.product-info h1 {overflow-wrap:anywhere;}
 .product-category {font-size:.83rem;color:var(--ink-muted);display:inline-block;margin-bottom:10px;}
 .product-sku {font-size:.78rem;color:var(--ink-muted);margin-top:9px;overflow-wrap:anywhere;}
 .product-price {font-size:clamp(1.3rem,2.2vw,2rem);margin:16px 0;color:var(--olive);}

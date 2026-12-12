@@ -1,9 +1,12 @@
+import { historySnapshot,compareHistory,integrityCounts } from './helpers/integrity.mjs';
+import { uiGroups,uiModes,uiCaseNames } from './ui-matrix.mjs';
+import { validE2e } from './reporters/acceptance-report.mjs';
 import { randomBytes } from 'node:crypto';
 import { tradeGroups,legacyTradeGroups,tradeCases,tradeKey,tradePrefix } from './fixtures/trade-definitions.mjs';
 import { beginVisitWindow, restoreVisitWindow } from './helpers/visit-window.mjs';
 import { assertTradeQueue } from './helpers/trade-mail-guard.mjs';
 import { spawn } from 'node:child_process';
-import { readFile, mkdtemp, mkdir, rm, access } from 'node:fs/promises';
+import { readFile, mkdtemp, mkdir, rm, access, writeFile, copyFile, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +15,7 @@ import { parse } from 'dotenv';
 import { assertOtherDatabasesBlocked } from './database-guard.mjs';
 import { scenarioPattern } from './helpers/scenario-accounts.mjs';
 import { startGate } from './helpers/smtp-gate.mjs';
-import { storagePaths } from './helpers/storage.mjs';
+import { storagePaths,checkedDirectory } from './helpers/storage.mjs';
 import { selectRun, runPrefix } from './fixtures/lifecycle.mjs';
 import { acceptanceSettings, childEnvironment, assertDatabaseIdentity, BASE_URL, MAILPIT_URL } from './environment.mjs';
 
@@ -21,7 +24,10 @@ const playwright = resolve(root, 'node_modules/@playwright/test/cli.js');
 const prisma = resolve(root, 'node_modules/prisma/build/index.js');
 const config = resolve(root, 'acceptance/playwright.config.mjs');
 const mode = process.argv[2];
-let runtime, client, server, serverDone, gate, tradeManifestDir;
+let runtime, client, server, serverDone, gate, tradeManifestDir, reportDir, runDir;
+const runId=mode==='acceptance'?process.argv[3]:randomBytes(16).toString('hex');
+let beforeHistory;
+const phases={guard:false,mailpit:false,migrations:false,fixtures:false,integrityBefore:false,integrityAfter:false,regression:false};
 const childDone=new Map();
 const children = new Set();
 let interrupted = false;
@@ -142,29 +148,40 @@ async function assertQueueSafe(){
 async function waitQueueIdle(){const end=Date.now()+90000;do{await assertQueueSafe();const {rows:[r]}=await client.query(`SELECT count(*)::int AS n FROM "OutboxMessage" WHERE status IN ('PENDING','PROCESSING') AND kind IN ('AUTH_EMAIL','ORDER_ACCOUNT_CLAIM')`);if(r.n===0)return;await delay(500);}while(Date.now()<end);throw new Error('ACCEPTANCE_MAIL: остались незавершённые почтовые задания. SMTP-отказ не включён.');}
 async function runGroup(group,env,caseName){
  const reportName=caseName?`${group}-${caseName.toLowerCase()}`:group;
- const childEnv={...env,JM_ACCEPTANCE_GROUP:group,JM_ACCEPTANCE_REPORT_GROUP:reportName,...(caseName&&{JM_ACCEPTANCE_TRADE_CASE:caseName}),...(tradeGroups.includes(group)&&{ORDER_EMAIL_ENABLED:'1',FITTING_EMAIL_ENABLED:'1',CONSULTATION_EMAIL_ENABLED:'1'})};const sensitive=group!=='smoke';
+ const childEnv={...env,JM_ACCEPTANCE_GROUP:group,JM_ACCEPTANCE_REPORT_GROUP:reportName,JM_ACCEPTANCE_REPORT_DIR:reportDir,...(caseName&&(uiGroups.includes(group)?{JM_ACCEPTANCE_UI_CASE:caseName}:{JM_ACCEPTANCE_TRADE_CASE:caseName})),...(tradeGroups.includes(group)&&{ORDER_EMAIL_ENABLED:'1',FITTING_EMAIL_ENABLED:'1',CONSULTATION_EMAIL_ENABLED:'1'})};const sensitive=true;
  await assertQueueSafe();
  if(group==='mail'){gate=await startGate(runtime);childEnv.SMTP_PORT=String(gate.port);childEnv.JM_ACCEPTANCE_SMTP_GATE=gate.file;}
  try{
    await startServer(childEnv,sensitive);if(group==='mail')await waitQueueIdle();
-   if(!sensitive){await command(playwright,['test','--config',config],childEnv,runtime);return;}
-   const dir=resolve(root,'tmp/acceptance-reports');await mkdir(dir,{recursive:true});const reportPath=resolve(dir,reportName+'.json');await rm(reportPath,{force:true});await rm(resolve(dir,reportName+'.html'),{force:true});
+   const reportPath=resolve(reportDir,reportName+'.json');
    const {done}=launch(playwright,['test','--config',config],childEnv,runtime,false,true);const result=await done;
    let report;try{report=JSON.parse(await readFile(reportPath,'utf8'));}catch{throw new Error(`ACCEPTANCE_REPORT: ${group}: безопасный отчёт не создан.`);}
+   const legacy=await checkedDirectory(resolve(root,'tmp/acceptance-reports'));
+   for(const ext of ['json','html']){const target=resolve(legacy,reportName+'.'+ext),temp=target+'.'+runId+'.tmp';await copyFile(resolve(reportDir,reportName+'.'+ext),temp,1);await rename(temp,target);}
    console.log(`QA ${group}: ${report.status}; проверок: ${report.tests.length}`);
-   for(const row of report.tests)console.log(`  ${row.status}: ${row.title}${row.failure?' — '+row.failure:''}`);
-   if(result.code!==0||report.status!=='passed'||report.globalErrors!==0||!report.tests.length||(caseName&&(report.tests.length!==1||report.tests[0].status!=='passed'))||interrupted)throw new Error(`ACCEPTANCE_TEST: ${group}: проверьте безопасный отчёт tmp/acceptance-reports/${reportName}.html.`);
+   for(const row of report.tests){const failedWidths=(Array.isArray(row.viewports)?row.viewports:[]).filter(v=>v.status==='failed'&&[1920,1440,1280,768,390,360,320,1024,844].includes(v.width)).map(v=>v.width);console.log(`  ${row.status}: ${row.title}${row.failure?' — '+row.failure:''}${failedWidths.length?' [viewport: '+failedWidths.join(', ')+']':''}`);}
+   if(uiGroups.includes(group)&&(report.globalErrors!==0||!report.tests.length)){
+     const safeCategories=new Set(['FIXTURE_SIGNATURE','NO_TESTS_FOUND','UNKNOWN_FIXTURE','MODULE_LOAD','SYNTAX','RUNNER_ERROR']);
+     const categories=Array.isArray(report.globalErrorCategories)?report.globalErrorCategories.filter(c=>safeCategories.has(c)):[];
+     console.log('QA global errors: '+(Number.isSafeInteger(report.globalErrors)?report.globalErrors:0)+'; '+(categories.join(', ')||'NO_TEST_ROWS'));
+     throw new Error(`ACCEPTANCE_RUNNER: ${group}: ошибка регистрации/запуска тестов. См. безопасный отчёт tmp/acceptance-reports/${reportName}.html.`);
+   }
+   if(result.code!==0||report.status!=='passed'||report.globalErrors!==0||!report.tests.length||report.tests.some(r=>r.status!=='passed')||(caseName&&(report.tests.length!==1||report.tests[0].status!=='passed'))||uiGroups.includes(group)&&!validE2e(report,{name:reportName,count:1,caseName})||interrupted)throw new Error(`ACCEPTANCE_TEST: ${group}: проверьте безопасный отчёт tmp/acceptance-reports/${reportName}.html.`);
  }finally{await stopServer();if(gate){await gate.close();gate=undefined;}await waitDatabaseIdle();}
 }
 async function main() {
   const selectedGroup=process.argv[3];
-  const validArguments=process.argv.length===3||(process.argv.length===4&&((mode==='auth'&&authGroups.includes(selectedGroup))||(mode==='trade'&&tradeGroups.includes(selectedGroup))));
-  if (!validArguments || !['preflight','migrate','run','auth','mail','report','seed','seed-new','seed-check','trade','orders','logistics','fittings','consultations','account','collection','claims','security','concurrency','trade-check'].includes(mode)) throw new Error('Допустимые режимы: preflight, migrate, run, auth [группа], mail, report, seed, seed-new, seed-check, trade [группа], orders, logistics, fittings, consultations, account, collection, claims, security, concurrency, trade-check.');
+  const validArguments=process.argv.length===3&&mode!=='acceptance'||process.argv.length===4&&mode==='acceptance'&&/^[a-f0-9]{32}$/.test(runId??'')||(process.argv.length===4&&((mode==='auth'&&authGroups.includes(selectedGroup))||(mode==='trade'&&tradeGroups.includes(selectedGroup))||(mode==='ui'&&Object.values(uiCaseNames).some(cases=>cases.includes(selectedGroup)))));
+  if (!validArguments || !['preflight','migrate','run','auth','mail','report','seed','seed-new','seed-check','trade','orders','logistics','fittings','consultations','account','collection','claims','security','concurrency','trade-check','acceptance',...Object.keys(uiModes)].includes(mode)) throw new Error('Допустимые режимы: preflight, migrate, run, auth [группа], mail, report, seed, seed-new, seed-check, trade [группа], orders, logistics, fittings, consultations, account, collection, claims, security, concurrency, trade-check, ui, responsive, a11y, navigation, browser, acceptance.');
   if (mode === 'report') {
-    await access(playwright);
-    const env = childEnvironment({ databaseUrl:'', authKey:'' }, tmpdir());
-    await command(playwright, ['show-report', resolve(root,'playwright-report'), '--host','127.0.0.1','--port','9323'], env, root);
+    const report=resolve(root,'tmp/acceptance-reports/smoke.html');await access(report);
+    console.log('Безопасный smoke-отчёт: '+report);
+    console.log('Windows CMD: start "" "'+report+'"');
     return;
+  }
+  if(['acceptance','run','auth','mail','trade','orders','logistics','fittings','consultations','account','collection','claims','security','concurrency',...Object.keys(uiModes)].includes(mode)){
+    const tmp=await checkedDirectory(resolve(root,'tmp'));const runs=await checkedDirectory(resolve(tmp,'acceptance-runs'));
+    runDir=await checkedDirectory(resolve(runs,runId));const groups=await checkedDirectory(resolve(runDir,'groups'));reportDir=await checkedDirectory(resolve(groups,'e2e'));
   }
   if (Number(process.versions.node.split('.')[0]) !== 24 || Number(process.versions.node.split('.')[1]) < 7) throw new Error('Для приложения необходим Node.js 24 LTS (см. package.json).');
   const vars = parse(await readFile(resolve(root, '.env.acceptance')));
@@ -177,6 +194,7 @@ async function main() {
   for (const key of Object.keys(process.env)) delete process.env[key];
   Object.assign(process.env, env);
   const guardPid=await checkDatabase(settings.databaseUrl);
+  phases.guard=true;
   if(interrupted)throw new Error('Запуск прерван.');
   if(await restoreVisitWindow(client))console.log('QA VISIT: восстановлен часовой пояс после предыдущего прогона.');
   if (mode === 'migrate') {
@@ -184,19 +202,21 @@ async function main() {
     await command(prisma, ['generate','--config',resolve(root,'prisma.config.ts')], env, runtime);
     return;
   }
-  await checkMailpit(env);
+  await checkMailpit(env);phases.mailpit=true;
   if (mode === 'preflight') return;
   await command(prisma, ['migrate','status','--config',resolve(root,'prisma.config.ts')], env, runtime);
+  phases.migrations=true;
   const paths=await storagePaths(root);
   env.UPLOADS_DIR=paths.uploads;
   tradeManifestDir=resolve(paths.base,'trade-manifests');
   env.JM_ACCEPTANCE_GUARD_PID=String(guardPid);
   const task=resolve(root,'acceptance/fixtures/seed.mjs');
-  if(!['run','auth','mail','trade','orders','logistics','fittings','consultations','account','collection','claims','security','concurrency','trade-check'].includes(mode)){
+  if(!['run','auth','mail','trade','orders','logistics','fittings','consultations','account','collection','claims','security','concurrency','trade-check','acceptance',...Object.keys(uiModes)].includes(mode)){
     await command(task,[mode],env,runtime);
     return;
   }
   await command(task,['run-check'],env,runtime);
+  phases.fixtures=true;
   const tradeTask=resolve(root,'acceptance/fixtures/trade-seed.mjs');
   if(mode==='trade-check'){await command(tradeTask,['check'],env,runtime);return;}
   const {rows}=await client.query('SELECT key, created_at AS \"createdAt\" FROM infrastructure_markers WHERE key LIKE $1 ORDER BY created_at DESC,key DESC',[runPrefix+'%']);
@@ -205,10 +225,13 @@ async function main() {
   env.JM_ACCEPTANCE_RUN_ID=current.runId;
   env.JM_ACCEPTANCE_MANIFEST=resolve(paths.manifests,current.runId+'.json');
   await access(playwright);
-  const groups=mode==='auth'?(selectedGroup?[selectedGroup]:authGroups):mode==='mail'?['mail']:mode==='trade'?(selectedGroup?[selectedGroup]:legacyTradeGroups):mode==='orders'?['checkout','admin-orders','pickup']:mode==='logistics'?['delivery','transfers']:mode==='fittings'?['fittings']:mode==='consultations'?['consultations']:['account','collection','claims','security','concurrency'].includes(mode)?[mode]:['smoke',...authGroups,'mail',...tradeGroups];
+  console.log('QA RUN: '+runId);
+  if(mode==='acceptance'||Object.hasOwn(uiModes,mode)){await command(tradeTask,['check'],env,runtime);beforeHistory=await historySnapshot(client,tradeManifestDir);await writeFile(resolve(runDir,'groups/integrity-before.json'),JSON.stringify(integrityCounts(beforeHistory),null,2));phases.integrityBefore=true;}
+  const groups=mode==='acceptance'?['smoke',...authGroups,'mail',...tradeGroups,...uiGroups]:Object.hasOwn(uiModes,mode)?uiModes[mode]:mode==='auth'?(selectedGroup?[selectedGroup]:authGroups):mode==='mail'?['mail']:mode==='trade'?(selectedGroup?[selectedGroup]:legacyTradeGroups):mode==='orders'?['checkout','admin-orders','pickup']:mode==='logistics'?['delivery','transfers']:mode==='fittings'?['fittings']:mode==='consultations'?['consultations']:['account','collection','claims','security','concurrency'].includes(mode)?[mode]:['smoke',...authGroups,'mail',...tradeGroups];
   // Previous interrupted RUNNING markers are never reused; preserve history.
   await client.query(`UPDATE infrastructure_markers SET key=regexp_replace(key, ':RUNNING$', ':ABORTED') WHERE key LIKE $1 AND key LIKE '%:RUNNING'`,[tradePrefix+'%']);
-  for(const group of groups){console.log('QA group: '+group);if(!tradeGroups.includes(group)){await runGroup(group,env);continue;}
+  let uiFailed=false;
+  try{for(const group of groups){console.log('QA group: '+group);if(uiGroups.includes(group)){for(const name of uiCaseNames[group]){if(mode==='ui'&&selectedGroup&&name!==selectedGroup)continue;if(interrupted)throw new Error('Запуск прерван.');console.log('QA UI: '+name);try{await runGroup(group,env,name);}catch(error){if(interrupted||!error.message?.startsWith('ACCEPTANCE_TEST:'))throw error;uiFailed=true;}}continue;}if(!tradeGroups.includes(group)){await runGroup(group,env);continue;}
     await assertQueueSafe();const id=randomBytes(16).toString('hex');await command(tradeTask,['seed',group,id],env,runtime);await waitDatabaseIdle();
     const childEnv={...env,JM_ACCEPTANCE_TRADE_ID:id,JM_ACCEPTANCE_TRADE_MANIFEST:resolve(paths.base,'trade-manifests',id+'.json')};
     const change=async(from,to)=>{const r=await client.query('UPDATE infrastructure_markers SET key=$2 WHERE key=$1',[tradeKey(id,group,from),tradeKey(id,group,to)]);if(r.rowCount!==1)throw new Error('ACCEPTANCE_TRADE: конфликт маркера.');};
@@ -231,6 +254,9 @@ async function main() {
       passed=true;
     }finally{await change('RUNNING',passed?'COMPLETED':interrupted?'ABORTED':'FAILED');}
   }
+  if(uiFailed)throw new Error('ACCEPTANCE_TEST: имеются неуспешные UI-проверки; см. безопасные отчёты.');
+  phases.regression=true;
+  }finally{if(phases.integrityBefore&&!interrupted){await command(tradeTask,['check'],env,runtime);const after=await historySnapshot(client,tradeManifestDir);compareHistory(beforeHistory,after);await writeFile(resolve(runDir,'groups/integrity-after.json'),JSON.stringify(integrityCounts(after),null,2));phases.integrityAfter=true;}}
   console.log('Выбранные группы E2E пройдены. Это не полная приёмка этапа 08.');
 }
 try { await main(); }
@@ -240,4 +266,6 @@ catch (error) {
     error?.code ? `Ошибка окружения (${/^[A-Z0-9_]{1,30}$/.test(error.code) ? error.code : 'UNKNOWN'}).` :
     error?.message?.startsWith('ACCEPTANCE_') || /^(PostgreSQL:|Другая приёмка|Команда |Запуск прерван|Сервер приёмки|Допустимые режимы|Для приложения|Mailpit API)/.test(error?.message ?? '') ? error.message : 'Проверка окружения не выполнена. Проверьте локальный PostgreSQL и Mailpit.';
   console.error(safe); process.exitCode = 1;
-} finally { await cleanup(); if (interrupted) process.exitCode = 1; }
+} finally { await cleanup(); if (interrupted) process.exitCode = 1;
+ if(runDir)await writeFile(resolve(runDir,'e2e-status.json'),JSON.stringify({runId,phases,interrupted,status:process.exitCode?'FAIL':'PASS'},null,2));
+}
