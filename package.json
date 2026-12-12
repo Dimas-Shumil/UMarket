@@ -24,7 +24,7 @@
     "scss:watch": "sass --watch --no-source-map --style=compressed site/scss/main.scss:site/css/main.min.css site/scss/cart.scss:site/css/cart.min.css site/scss/checkout.scss:site/css/checkout.min.css site/scss/account.scss:site/css/account.min.css site/scss/auth.scss:site/css/auth.min.css site/scss/information.scss:site/css/information.min.css site/scss/admin.scss:site/css/admin.min.css",
     "css:watch": "npm run scss:watch",
     "check": "node scripts/check.mjs",
-    "test": "node --test tests/health-handler.test.mjs tests/health.test.mjs tests/core.test.mjs tests/database.test.mjs tests/catalog.test.mjs tests/shopping.test.mjs tests/checkout.test.mjs tests/checkout-route.test.mjs tests/checkout-security.test.mjs tests/account-ui.test.mjs tests/account-routes.test.mjs tests/information-ui.test.mjs tests/information-routes.test.mjs tests/auth.test.mjs tests/mail-config.test.mjs tests/catalog-public.test.mjs tests/shopping-import.test.mjs tests/admin-routes.test.mjs tests/admin-policy.test.mjs tests/admin-employees-ui.test.mjs tests/admin-employees.test.mjs tests/branches.test.mjs tests/admin-catalog-policy.test.mjs tests/admin-catalog.test.mjs tests/media.test.mjs tests/media-processing.test.mjs tests/reservation-policy.test.mjs tests/sales-policy.test.mjs tests/admin-trade-ui.test.mjs tests/transfers.test.mjs tests/order-policy.test.mjs tests/order-admin-policy.test.mjs tests/admin-orders-ui.test.mjs tests/order-logistics-policy.test.mjs tests/fittings.test.mjs tests/account-85.test.mjs acceptance/environment.test.mjs acceptance/database-guard.test.mjs acceptance/fixtures/fixtures.test.mjs acceptance/helpers/helpers.test.mjs acceptance/reporters/safe-reporter.test.mjs",
+    "test": "node --test tests/health-handler.test.mjs tests/health.test.mjs tests/core.test.mjs tests/database.test.mjs tests/catalog.test.mjs tests/shopping.test.mjs tests/checkout.test.mjs tests/checkout-route.test.mjs tests/checkout-security.test.mjs tests/account-ui.test.mjs tests/account-routes.test.mjs tests/information-ui.test.mjs tests/information-routes.test.mjs tests/auth.test.mjs tests/mail-config.test.mjs tests/catalog-public.test.mjs tests/shopping-import.test.mjs tests/admin-routes.test.mjs tests/admin-policy.test.mjs tests/admin-employees-ui.test.mjs tests/admin-employees.test.mjs tests/branches.test.mjs tests/admin-catalog-policy.test.mjs tests/admin-catalog.test.mjs tests/media.test.mjs tests/media-processing.test.mjs tests/reservation-policy.test.mjs tests/sales-policy.test.mjs tests/admin-trade-ui.test.mjs tests/transfers.test.mjs tests/order-policy.test.mjs tests/order-admin-policy.test.mjs tests/admin-orders-ui.test.mjs tests/order-logistics-policy.test.mjs tests/fittings.test.mjs tests/account-85.test.mjs acceptance/environment.test.mjs acceptance/database-guard.test.mjs acceptance/fixtures/fixtures.test.mjs acceptance/helpers/helpers.test.mjs acceptance/reporters/safe-reporter.test.mjs acceptance/fixtures/trade-fixtures.test.mjs",
     "test:db": "node scripts/test-db.mjs",
     "test:e2e:guard": "node --test acceptance/environment.test.mjs acceptance/database-guard.test.mjs",
     "test:e2e:preflight": "node acceptance/run.mjs preflight",
@@ -45,7 +45,14 @@
     "test:e2e:fixtures": "node --test acceptance/fixtures/fixtures.test.mjs acceptance/database-guard.test.mjs",
     "test:e2e:helpers": "node --test acceptance/helpers/helpers.test.mjs acceptance/reporters/safe-reporter.test.mjs",
     "test:e2e:auth": "node acceptance/run.mjs auth",
-    "test:e2e:mail": "node acceptance/run.mjs mail"
+    "test:e2e:mail": "node acceptance/run.mjs mail",
+    "test:e2e:trade": "node acceptance/run.mjs trade",
+    "test:e2e:orders": "node acceptance/run.mjs orders",
+    "test:e2e:logistics": "node acceptance/run.mjs logistics",
+    "test:e2e:fittings": "node acceptance/run.mjs fittings",
+    "test:e2e:consultations": "node acceptance/run.mjs consultations",
+    "test:e2e:trade:fixtures": "node --test acceptance/fixtures/trade-fixtures.test.mjs",
+    "test:e2e:trade:check": "node acceptance/run.mjs trade-check"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.0",

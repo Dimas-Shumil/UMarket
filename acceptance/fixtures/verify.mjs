@@ -9,7 +9,10 @@ export async function hasActivity(db,defs){
   return (await db.item.count({where:{id:{in:ids},OR:[{status:{not:'AT_BRANCH'}},{reservations:{some:{}}},{transfers:{some:{}}},{orderItems:{some:{}}},{offlineSale:{isNot:null}},{fittings:{some:{}}},{consultations:{some:{}}},{cartLines:{some:{}}}]}}))>0;
 }
 export async function verifyRun(db,env,defs,base){
-  const accounts=await verifyAccounts(db,defs.runId,base),storage=mediaStorage(env),catalog=createCatalog(db);
+  const accounts=await verifyAccounts(db,defs.runId,base);return verifyCatalogFixtures(db,env,defs,base,accounts);
+}
+export async function verifyCatalogFixtures(db,env,defs,base,accounts={}){
+  const storage=mediaStorage(env),catalog=createCatalog(db);
   const products=await db.product.findMany({where:{id:{in:defs.products.map(p=>p.id)}},include:{collections:true,category:true,_count:{select:{items:true,favorites:true}}}});
   assert.equal(products.length,defs.products.length);
   for(const p of defs.products){const r=products.find(x=>x.id===p.id);assert.ok(r&&r.slug===p.slug&&r.name===p.name&&r.status==='PUBLISHED'&&r.version===2&&r.categoryId===base.category[p.category]&&r.category.status==='PUBLISHED'&&r._count.items===defs.items.filter(x=>x.productId===p.id).length&&r._count.favorites===0,`QA model ${p.alias}`);assert.deepEqual(r.collections.map(x=>x.collectionId).sort(),p.collections.map(c=>base.collection[c]).sort());}

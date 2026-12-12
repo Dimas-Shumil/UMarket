@@ -1,3 +1,6 @@
+import { randomBytes } from 'node:crypto';
+import { tradeGroups,tradeCases,tradeKey,tradePrefix } from './fixtures/trade-definitions.mjs';
+import { assertTradeQueue } from './helpers/trade-mail-guard.mjs';
 import { spawn } from 'node:child_process';
 import { readFile, mkdtemp, mkdir, rm, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -133,27 +136,29 @@ async function assertQueueSafe(){
  const {security}=await import('../config/auth.js');const crypto=security(process.env.AUTH_MASTER_KEY);
  for(const row of rows){let address;try{address=crypto.open(row.payload).address;}catch{throw new Error('ACCEPTANCE_MAIL: повреждённая активная почтовая нагрузка.');}if(address!==row.targetEmail||!new RegExp(scenarioPattern).test(address))throw new Error('ACCEPTANCE_MAIL: получатель активного задания не соответствует сценарию.');}
 
+ await assertTradeQueue(client,crypto);
 }
 async function waitQueueIdle(){const end=Date.now()+90000;do{await assertQueueSafe();const {rows:[r]}=await client.query(`SELECT count(*)::int AS n FROM "OutboxMessage" WHERE status IN ('PENDING','PROCESSING') AND kind IN ('AUTH_EMAIL','ORDER_ACCOUNT_CLAIM')`);if(r.n===0)return;await delay(500);}while(Date.now()<end);throw new Error('ACCEPTANCE_MAIL: остались незавершённые почтовые задания. SMTP-отказ не включён.');}
-async function runGroup(group,env){
- const childEnv={...env,JM_ACCEPTANCE_GROUP:group};const sensitive=group!=='smoke';
+async function runGroup(group,env,caseName){
+ const reportName=caseName?`${group}-${caseName.toLowerCase()}`:group;
+ const childEnv={...env,JM_ACCEPTANCE_GROUP:group,JM_ACCEPTANCE_REPORT_GROUP:reportName,...(caseName&&{JM_ACCEPTANCE_TRADE_CASE:caseName}),...(tradeGroups.includes(group)&&{ORDER_EMAIL_ENABLED:'1',FITTING_EMAIL_ENABLED:'1',CONSULTATION_EMAIL_ENABLED:'1'})};const sensitive=group!=='smoke';
  await assertQueueSafe();
  if(group==='mail'){gate=await startGate(runtime);childEnv.SMTP_PORT=String(gate.port);childEnv.JM_ACCEPTANCE_SMTP_GATE=gate.file;}
  try{
    await startServer(childEnv,sensitive);if(group==='mail')await waitQueueIdle();
    if(!sensitive){await command(playwright,['test','--config',config],childEnv,runtime);return;}
-   const dir=resolve(root,'tmp/acceptance-reports');await mkdir(dir,{recursive:true});const reportPath=resolve(dir,group+'.json');await rm(reportPath,{force:true});await rm(resolve(dir,group+'.html'),{force:true});
+   const dir=resolve(root,'tmp/acceptance-reports');await mkdir(dir,{recursive:true});const reportPath=resolve(dir,reportName+'.json');await rm(reportPath,{force:true});await rm(resolve(dir,reportName+'.html'),{force:true});
    const {done}=launch(playwright,['test','--config',config],childEnv,runtime,false,true);const result=await done;
    let report;try{report=JSON.parse(await readFile(reportPath,'utf8'));}catch{throw new Error(`ACCEPTANCE_REPORT: ${group}: безопасный отчёт не создан.`);}
    console.log(`QA ${group}: ${report.status}; проверок: ${report.tests.length}`);
    for(const row of report.tests)console.log(`  ${row.status}: ${row.title}${row.failure?' — '+row.failure:''}`);
-   if(result.code!==0||report.status!=='passed'||!report.tests.length||interrupted)throw new Error(`ACCEPTANCE_TEST: ${group}: проверьте безопасный отчёт tmp/acceptance-reports/${group}.html.`);
+   if(result.code!==0||report.status!=='passed'||report.globalErrors!==0||!report.tests.length||(caseName&&(report.tests.length!==1||report.tests[0].status!=='passed'))||interrupted)throw new Error(`ACCEPTANCE_TEST: ${group}: проверьте безопасный отчёт tmp/acceptance-reports/${reportName}.html.`);
  }finally{await stopServer();if(gate){await gate.close();gate=undefined;}await waitDatabaseIdle();}
 }
 async function main() {
   const selectedGroup=process.argv[3];
-  const validArguments=process.argv.length===3||(process.argv.length===4&&mode==='auth'&&authGroups.includes(selectedGroup));
-  if (!validArguments || !['preflight','migrate','run','auth','mail','report','seed','seed-new','seed-check'].includes(mode)) throw new Error('Допустимые режимы: preflight, migrate, run, auth [группа], mail, report, seed, seed-new, seed-check.');
+  const validArguments=process.argv.length===3||(process.argv.length===4&&((mode==='auth'&&authGroups.includes(selectedGroup))||(mode==='trade'&&tradeGroups.includes(selectedGroup))));
+  if (!validArguments || !['preflight','migrate','run','auth','mail','report','seed','seed-new','seed-check','trade','orders','logistics','fittings','consultations','trade-check'].includes(mode)) throw new Error('Допустимые режимы: preflight, migrate, run, auth [группа], mail, report, seed, seed-new, seed-check, trade [группа], orders, logistics, fittings, consultations, trade-check.');
   if (mode === 'report') {
     await access(playwright);
     const env = childEnvironment({ databaseUrl:'', authKey:'' }, tmpdir());
@@ -184,19 +189,28 @@ async function main() {
   env.UPLOADS_DIR=paths.uploads;
   env.JM_ACCEPTANCE_GUARD_PID=String(guardPid);
   const task=resolve(root,'acceptance/fixtures/seed.mjs');
-  if(!['run','auth','mail'].includes(mode)){
+  if(!['run','auth','mail','trade','orders','logistics','fittings','consultations','trade-check'].includes(mode)){
     await command(task,[mode],env,runtime);
     return;
   }
   await command(task,['run-check'],env,runtime);
+  const tradeTask=resolve(root,'acceptance/fixtures/trade-seed.mjs');
+  if(mode==='trade-check'){await command(tradeTask,['check'],env,runtime);return;}
   const {rows}=await client.query('SELECT key, created_at AS \"createdAt\" FROM infrastructure_markers WHERE key LIKE $1 ORDER BY created_at DESC,key DESC',[runPrefix+'%']);
   const current=selectRun(rows);
   if(current?.state!=='READY')throw new Error('ACCEPTANCE_FIXTURES: нет готового набора.');
   env.JM_ACCEPTANCE_RUN_ID=current.runId;
   env.JM_ACCEPTANCE_MANIFEST=resolve(paths.manifests,current.runId+'.json');
   await access(playwright);
-  const groups=mode==='auth'?(selectedGroup?[selectedGroup]:authGroups):mode==='mail'?['mail']:['smoke',...authGroups,'mail'];
-  for(const group of groups){console.log('QA group: '+group);await runGroup(group,env);}
+  const groups=mode==='auth'?(selectedGroup?[selectedGroup]:authGroups):mode==='mail'?['mail']:mode==='trade'?(selectedGroup?[selectedGroup]:tradeGroups):mode==='orders'?['checkout','admin-orders','pickup']:mode==='logistics'?['delivery','transfers']:mode==='fittings'?['fittings']:mode==='consultations'?['consultations']:['smoke',...authGroups,'mail',...tradeGroups];
+  // Previous interrupted RUNNING markers are never reused; preserve history.
+  await client.query(`UPDATE infrastructure_markers SET key=regexp_replace(key, ':RUNNING$', ':ABORTED') WHERE key LIKE $1 AND key LIKE '%:RUNNING'`,[tradePrefix+'%']);
+  for(const group of groups){console.log('QA group: '+group);if(!tradeGroups.includes(group)){await runGroup(group,env);continue;}
+    await assertQueueSafe();const id=randomBytes(16).toString('hex');await command(tradeTask,['seed',group,id],env,runtime);await waitDatabaseIdle();
+    const childEnv={...env,JM_ACCEPTANCE_TRADE_ID:id,JM_ACCEPTANCE_TRADE_MANIFEST:resolve(paths.base,'trade-manifests',id+'.json')};
+    const change=async(from,to)=>{const r=await client.query('UPDATE infrastructure_markers SET key=$2 WHERE key=$1',[tradeKey(id,group,from),tradeKey(id,group,to)]);if(r.rowCount!==1)throw new Error('ACCEPTANCE_TRADE: конфликт маркера.');};
+    await change('READY','RUNNING');let passed=false;try{for(const name of Object.keys(tradeCases[group])){if(interrupted)throw new Error('Запуск прерван.');await runGroup(group,childEnv,name);}passed=true;}finally{await change('RUNNING',passed?'COMPLETED':interrupted?'ABORTED':'FAILED');}
+  }
   console.log('Выбранные группы E2E пройдены. Это не полная приёмка этапа 08.');
 }
 try { await main(); }

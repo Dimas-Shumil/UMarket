@@ -2,8 +2,7 @@ import { employeeDefinitions,buyerAliases,absentAliases,fixtureId } from './defi
 import { qaCredentials } from '../helpers/credentials.mjs';
 import { hashPassword,verifyPassword } from '../../config/auth.js';
 import assert from 'node:assert/strict';
-export async function createAccounts(db,runId,base){
-  const definitions=[...employeeDefinitions.filter(x=>x.alias!=='OWNER'),...buyerAliases.map(alias=>({alias}))];
+export async function createAccounts(db,runId,base,definitions=[...employeeDefinitions.filter(x=>x.alias!=='OWNER'),...buyerAliases.map(alias=>({alias}))]){
   const rows=[];
   for(const d of definitions){const c=qaCredentials(runId,d.alias);rows.push({d,email:c.email,passwordHash:await hashPassword(c.password)});}
   await db.$transaction(async tx=>{

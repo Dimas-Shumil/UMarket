@@ -1,7 +1,7 @@
 import { acceptanceSettings,DATABASE,ROLE } from '../environment.mjs';
 import { poll } from './polling.mjs';
 import {assertOwnedScenario as owned} from './scenario-accounts.mjs';
-async function withDatabase(fn){
+export async function withDatabase(fn){
   const env=process.env,pid=Number(env.JM_ACCEPTANCE_GUARD_PID);
   if(env.JM_ACCEPTANCE_RUN!=='1'||env.NODE_ENV!=='development'||!Number.isSafeInteger(pid)||pid<=0)throw new Error('QA database guard missing');
   const {databaseUrl}=acceptanceSettings({ACCEPTANCE_DATABASE_URL:env.DATABASE_URL,ACCEPTANCE_AUTH_MASTER_KEY:env.AUTH_MASTER_KEY});

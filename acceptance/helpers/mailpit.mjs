@@ -25,3 +25,9 @@ export async function expectNoNewMail(email,purpose,before,{window=2000,interval
  const deadline=Date.now()+window;const {setTimeout:delay}=await import('node:timers/promises');
  do{if((await matching(email,purpose)).some(m=>!before.has(m.ID)))throw new Error('QA unexpected new message');const remaining=deadline-Date.now();if(remaining<=0)return;await delay(Math.min(interval,remaining));}while(true);
 }
+
+// Exact recipient + order/request number + event text. Search is bounded and non-destructive.
+export async function tradeMessages(email,number,text){
+ if(!emailPattern.test(email)||typeof number!=='string'||!number||typeof text!=='string'||!text)throw new Error('QA invalid trade mailbox filter');
+ const result=[];for(let start=0;start<10000;start+=100){const q=new URLSearchParams({query:'to:'+email,start:String(start),limit:'100'});const page=await api('search?'+q);if(!Array.isArray(page.messages))throw new Error('QA Mailpit search schema');for(const m of page.messages.filter(m=>m.Subject==='Ювелирный Маркет — '+number&&m.To?.length===1&&m.To[0].Address?.toLowerCase()===email)){const full=await getMessage(m.ID);if(String(full.Text??'').includes(text)&&String(full.Text??'').includes(number))result.push(full);}if(page.messages.length<100)return result;}throw new Error('QA mailbox pagination limit');
+}

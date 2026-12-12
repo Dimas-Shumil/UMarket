@@ -28,3 +28,14 @@ test('TCP gate forwards local bytes, rejects before upstream and restores',async
 });
 
 test('database helper rejects fixture account before opening a database connection',async()=>{const {user}=await import('./database.mjs');await assert.rejects(user('qa-owner@example.test'),/QA non-scenario account/);});
+
+// Public consultation DTO omits version; the scenario supplies the persisted version.
+import {requestMailKey} from './trade-mail.mjs';
+test('request mail keys use the actual positive version, never undefined',()=>{
+ const row={id:'qa-consultation',number:'QA-123',status:'NEW'};
+ assert.throws(()=>requestMailKey('CONSULTATION_EVENT',row.id,'CREATE',row.version,true),/QA invalid trade mail version/);
+ assert.equal(requestMailKey('CONSULTATION_EVENT',row.id,'CREATE',1,true),'CONSULTATION_EVENT:qa-consultation:CREATE:1:true');
+ assert.equal(requestMailKey('CONSULTATION_EVENT',row.id,'ASSIGN',2,true),'CONSULTATION_EVENT:qa-consultation:ASSIGN:2:true');
+ assert.equal(requestMailKey('FITTING_EVENT',row.id,'CREATE',1,false),'FITTING_EVENT:qa-consultation:CREATE:1:false');
+ for(const value of [null,0,-1,1.5,'1',NaN])assert.throws(()=>requestMailKey('CONSULTATION_EVENT',row.id,'CREATE',value,true),/QA invalid trade mail version/);
+});

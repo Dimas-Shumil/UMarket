@@ -7,12 +7,19 @@ const safeLocation=loc=>loc&&/^[a-z0-9-]+(?:\.(?:spec|test))?\.mjs$/i.test(basen
 // Classify in memory, export only fixed labels, never raw error text.
 function failureCategory(error){
  const message=typeof error?.message==='string'?error.message:'';
- const http=message.match(/^(?:Error: )?QA_HTTP (STAFF_ME|STAFF_EMPLOYEES|STAFF_ALLOWED_ITEM|STAFF_DENIED_ITEM|STAFF_RELOAD|STAFF_LOGOUT|AUTH_CONTEXT|AUTH_STATUS) expected=([1-5]\d{2}) actual=([1-5]\d{2})$/);
+ const http=message.match(/^(?:Error: )?QA_HTTP (STAFF_ME|STAFF_EMPLOYEES|STAFF_ALLOWED_ITEM|STAFF_DENIED_ITEM|STAFF_RELOAD|STAFF_LOGOUT|AUTH_CONTEXT|AUTH_STATUS|TRADE_CONTEXT|TRADE_REQUEST|CHECKOUT_QUOTE|CHECKOUT_SUBMIT|FITTING_SUBMIT|FITTING_CANCEL) expected=([1-5]\d{2}) actual=([1-5]\d{2})$/);
  if(http)return `HTTP ${http[1]} expected=${http[2]} actual=${http[3]}`;
+ const stage=message.match(/^(?:Error: )?QA_CHECKOUT (QUOTE_READY|CHECKOUT_QUOTE|QUOTE_CONFIRM_LABEL|SUBMIT_READY|CHECKOUT_SUBMIT|ORDER_RENDERED)$/);
+ if(stage)return `CHECKOUT ${stage[1]}`;
+ const fittingStage=message.match(/^(?:Error: )?QA_FITTING (LOGIN|CONTEXT|OPEN_FORM|FORM_FIELDS|SUBMIT|RESULT|DATABASE|STOCK|CREATE_MAIL_STAFF|CREATE_MAIL_BUYER|CANCEL_READY|CANCEL_SUBMIT|CANCEL_RENDERED|CANCEL_DATABASE|CANCEL_STOCK)$/);
+ if(fittingStage)return `FITTING ${fittingStage[1]}`;
  if(/strict mode violation/i.test(message))return 'LOCATOR_AMBIGUOUS';
  if(/QA Mailpit API failure|QA Mailpit search schema/.test(message))return 'MAILPIT_API';
  if(/QA database identity failed|QA database guard missing/.test(message))return 'DATABASE_GUARD';
  if(/QA timeout: new Mailpit message/.test(message))return 'MAIL_WAIT_TIMEOUT';
+ if(/QA fitting check-in requires branch working hours|QA fitting: no valid visit slot/.test(message))return 'FITTING_BRANCH_HOURS';
+ if(/QA timeout: trade outbox|QA trade mail terminal failure/.test(message))return 'TRADE_OUTBOX';
+ if(/QA timeout: trade Mailpit message/.test(message))return 'TRADE_MAIL';
  if(/QA timeout: outbox state/.test(message))return 'OUTBOX_WAIT_TIMEOUT';
  if(/timeout|timed out/i.test(message))return 'TIMEOUT';
  if(/expect\(|Expected:|AssertionError/.test(message))return 'ASSERTION';

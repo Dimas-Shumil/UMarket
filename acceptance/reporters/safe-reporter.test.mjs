@@ -20,3 +20,21 @@ test('safe HTTP diagnostics allow only fixed check names and status codes',()=>{
  assert.ok(!row('QA_HTTP STAFF_ME expected=200 actual=429 SECRET').failure.includes('SECRET'));
  assert.ok(!row('QA_HTTP SECRET expected=200 actual=429').failure.includes('SECRET'));
 });
+
+test('checkout diagnostics export only allowlisted stages and HTTP statuses',()=>{
+ const row=message=>safeRow({title:'TRADE:guest static case'},{status:'failed',duration:1,error:{message,location:{file:'/local/orders.mjs',line:4},cause:{message:'SECRET'}}});
+ assert.equal(row('QA_CHECKOUT QUOTE_CONFIRM_LABEL').failure,'orders.mjs:4 [CHECKOUT QUOTE_CONFIRM_LABEL]');
+ assert.equal(row('QA_HTTP CHECKOUT_QUOTE expected=200 actual=409').failure,'orders.mjs:4 [HTTP CHECKOUT_QUOTE expected=200 actual=409]');
+ assert.ok(!JSON.stringify(row('QA_CHECKOUT SECRET')).includes('SECRET'));
+ assert.ok(!JSON.stringify(row('QA_CHECKOUT QUOTE_CONFIRM_LABEL')).includes('SECRET'));
+});
+
+
+test('fitting diagnostics export only allowlisted stages and HTTP statuses',()=>{
+ const row=message=>safeRow({title:'TRADE:cancel static case'},{status:'failed',duration:1,error:{message,location:{file:'/local/fittings.spec.mjs',line:9},cause:{message:'SECRET'}}});
+ for(const stage of ['FORM_FIELDS','RESULT','CREATE_MAIL_STAFF','CANCEL_DATABASE'])assert.equal(row('QA_FITTING '+stage).failure,'fittings.spec.mjs:9 [FITTING '+stage+']');
+ assert.equal(row('QA_HTTP FITTING_SUBMIT expected=201 actual=409').failure,'fittings.spec.mjs:9 [HTTP FITTING_SUBMIT expected=201 actual=409]');
+ assert.equal(row('QA_HTTP FITTING_CANCEL expected=200 actual=403').failure,'fittings.spec.mjs:9 [HTTP FITTING_CANCEL expected=200 actual=403]');
+ assert.ok(!JSON.stringify(row('QA_FITTING SECRET')).includes('SECRET'));
+ assert.ok(!JSON.stringify(row('QA_FITTING RESULT')).includes('SECRET'));
+});
