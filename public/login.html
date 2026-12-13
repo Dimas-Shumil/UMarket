@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" class="auth-document">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -14,6 +14,9 @@
 </head>
 <body id="top" class="shop-body auth-body">
   <a class="skip-link" href="#main">К содержанию</a>
+  <div class="auth-backdrop" aria-hidden="true">
+    <img src="/site/images/banners/account-entry.webp" alt="" width="1536" height="1024" fetchpriority="high">
+  </div>
   <header class="store-header" data-header>
     <a class="wordmark" href="/" aria-label="Ювелирный Маркет, главная"><span>Ювелирный</span><span>Маркет</span></a>
     <nav class="store-header__nav" aria-label="Основная навигация">
@@ -54,10 +57,18 @@
 
   <main class="shop-page shell auth-page" id="main" data-auth>
     <div class="auth-layout">
-      <div class="auth-image"><img src="/site/images/banners/consultation.webp" alt="Ювелирное изделие в фирменной упаковке"></div>
-      <section class="auth-content" aria-label="Авторизация"><p data-auth-status role="status">Загрузка интерфейса…</p><div data-auth-content></div></section>
+      <div class="auth-stage">
+        <nav class="auth-switch" aria-label="Вход и регистрация" data-auth-switch hidden>
+          <a href="/login">Вход</a>
+          <a href="/register">Регистрация</a>
+        </nav>
+        <section class="auth-content" aria-label="Авторизация">
+          <div data-auth-status role="status">Загрузка интерфейса…</div>
+          <div data-auth-content></div>
+          <noscript>Для входа и регистрации включите JavaScript. <a href="/catalog">В каталог</a></noscript>
+        </section>
+      </div>
     </div>
-    <noscript>Для входа и регистрации включите JavaScript. <a href="/catalog">В каталог</a></noscript>
   </main>
   <footer class="store-footer">
     <div class="shell store-footer__layout">

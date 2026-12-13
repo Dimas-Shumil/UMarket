@@ -13,12 +13,12 @@
 .product-used {color:var(--olive);font-weight:600;margin-bottom:12px;}
 .product-actions {display:grid;gap:9px;}
 // A clipped overlay carries both the olive fill and the matching white label.
-.product-actions .product-action {
-  width:100%; min-height:45px; border-radius:999px; justify-content:center;
-  cursor:pointer; position:relative; isolation:isolate; overflow:hidden;
+.product-action {
+  position:relative; isolation:isolate; overflow:hidden;
   border:1px solid var(--button-olive); background:transparent; color:var(--button-olive);
   transition:none;
 }
+.product-actions .product-action { width:100%; min-height:45px; }
 .product-action__label {position:relative; z-index:0;}
 .product-action__fill {
   position:absolute; inset:0; z-index:1; display:grid; place-items:center;
@@ -27,7 +27,7 @@
   padding:9px clamp(18px,2.45vw,36px);
 }
 .product-action--solid .product-action__fill {clip-path:inset(0);}
-.product-actions .product-action:focus-visible {outline:2px solid var(--button-olive);outline-offset:3px;}
+.product-action:focus-visible {outline:2px solid var(--button-olive);outline-offset:3px;}
 .product-favorite {font-size:.86rem;text-align:left;padding:8px 0;}
 .product-note {font-size:.77rem;color:var(--ink-muted);margin:6px 0 18px;}
 .product-detail {border-top:1px solid var(--line);}

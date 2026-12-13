@@ -1,5 +1,6 @@
 import {initConsultations} from './consultation.js';
 import {initShoppingUI} from './shopping-ui.js';
+import {buyerContext, buyerRequest, signalBuyer} from './buyer-api.js';
 import { initHero } from './hero.js';
 
 const header = document.querySelector('[data-header]');
@@ -188,6 +189,63 @@ function initGallery(gallery) {
 }
 
 const mobileNav = document.querySelector('.mobile-navigation');
+const accountLink = mobileNav.querySelector('[data-account-nav]');
+const accountViewport = matchMedia('(max-width: 700px)');
+let accountMenuLoading = false;
+accountLink?.addEventListener('click', async event => {
+  if (!accountViewport.matches || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (accountMenuLoading) return;
+  accountMenuLoading = true;
+  try {
+    const context = await buyerContext();
+    if (!context.email) { location.assign(accountLink.href); return; }
+    const {accountSections} = await import('./account-live.js');
+    const dialog = document.createElement('dialog');
+    dialog.className = 'dialog menu-sheet';
+    dialog.setAttribute('aria-labelledby', 'account-menu-title');
+    const header = document.querySelector('#dialog-menu .dialog__header').cloneNode(true);
+    header.querySelector('.menu-sheet__cart')?.remove();
+    const title = header.querySelector('h2');
+    title.id = 'account-menu-title';
+    title.textContent = 'Разделы личного кабинета';
+    const links = document.createElement('nav');
+    links.className = 'dialog__links';
+    links.setAttribute('aria-label', title.textContent);
+    for (const [section, label] of Object.entries(accountSections)) {
+      const link = document.createElement('a');
+      link.textContent = label;
+      link.href = section === 'favorites' ? '/favorites' : '/account' + (section ? '/' + section : '');
+      if (link.pathname === location.pathname) link.setAttribute('aria-current', 'page');
+      links.append(link);
+    }
+    const logout = document.createElement('button');
+    logout.type = 'button';
+    logout.textContent = 'Выйти';
+    const status = document.createElement('p');
+    status.setAttribute('role', 'status');
+    logout.addEventListener('click', async () => {
+      logout.disabled = true;
+      try {
+        await buyerRequest('auth/logout', {method: 'POST', csrf: context.csrf});
+        signalBuyer('session');
+        location.replace('/account');
+      } catch (error) {
+        status.textContent = error.message;
+        logout.disabled = false;
+      }
+    });
+    links.append(logout);
+    dialog.append(header, links, status);
+    dialog.addEventListener('close', () => dialog.remove(), {once: true});
+    document.body.append(dialog);
+    openDialog(dialog);
+  } catch {
+    location.assign(accountLink.href);
+  } finally {
+    accountMenuLoading = false;
+  }
+});
 const mobileHome = mobileNav.querySelector('a[aria-label="Главная"]');
 const mobileCatalog = mobileNav.querySelector('a[aria-label="Каталог"]');
 function updateMobileNavigation() {

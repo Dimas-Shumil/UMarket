@@ -79,6 +79,6 @@ try{
   else{
     if (demoCatalog) { data=await fetchCatalog();enabled=data.demo===true&&data.ready===true; }
     if(enabled)render();
-    else{layout.hidden=true;status.replaceChildren(heading('Личный кабинет','h1'),actions(action('Войти','/login'),action('Зарегистрироваться','/register',false)),link('В каталог','/catalog'));}
+    else location.replace('/login');
   }
 }catch{layout.hidden=true;status.hidden=false;status.replaceChildren(p('Не удалось загрузить личный кабинет.'),btn('Повторить',()=>location.reload()));}

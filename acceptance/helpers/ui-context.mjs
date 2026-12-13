@@ -37,6 +37,17 @@ export async function responsiveTest({context},row,scope){
    await withViewportPage(context,{width:w,height:h},async page=>{
     await openRoute(page,row,qa);
     await layout(page);
+    if(scope==='BUYER'){
+     if (w <= 700) {
+      await page.locator('.mobile-navigation [data-account-nav]').click();
+      const menu=page.getByRole('dialog',{name:'Разделы личного кабинета'});
+      await expect(menu.getByRole('link',{name:'Мои заказы'})).toBeVisible();
+      await menu.getByRole('button',{name:'Закрыть'}).click();
+     } else await expect(page.locator('[data-account-nav-panel] a[href="/account/orders"]')).toBeVisible();
+     const escaped=await page.locator('.account-live-section .product-action__fill').evaluateAll(nodes=>
+      nodes.some(fill=>fill.getClientRects().length&&fill.offsetParent!==fill.parentElement));
+     expect(escaped,'QA_UI BUTTON_FILL_CONTAINMENT').toBe(false);
+    }
    });
   });
  }

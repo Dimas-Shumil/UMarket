@@ -28,6 +28,6 @@ export async function register(page,a){
  expect(Boolean(challenge)).toBe(true);
  return {before,challenge};
 }
-export async function verify(page,a,code){await page.locator('#auth-email').fill(a.email);await page.locator('#auth-code').fill(code);await page.locator('[data-auth] .auth-form button[type=submit]').click();await expect(page.getByRole('heading',{name:'Почта подтверждена'})).toBeVisible();}
+export async function verify(page,a,code){await page.locator('#auth-email').fill(a.email);await page.locator('#auth-code').fill(code);await page.locator('[data-auth] .auth-form button[type=submit]').click();await expect(page.getByRole('heading',{name:'Почта подтверждена'})).toBeVisible();await expect(page.locator('[data-auth-content]')).not.toContainText(/\bnull\b/);}
 export async function registered(page,a){const {before,challenge}=await register(page,a);const mail=await waitForMail(a.email,'VERIFY_EMAIL',before);await waitJob(a.email,challenge.id,j=>j.status==='SENT');await verify(page,a,extractVerificationCode(mail));return a;}
 export async function fresh(browser,fn){const c=await browser.newContext({baseURL:BASE_URL,serviceWorkers:'block'});try{await restrict(c);return await fn(c);}finally{await c.close();}}

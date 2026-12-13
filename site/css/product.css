@@ -46,6 +46,10 @@
   padding: 12px 0 0;
 }
 
+.product-info h1 {
+  overflow-wrap: anywhere;
+}
+
 .product-category {
   font-size: 0.83rem;
   color: var(--ink-muted);
@@ -77,12 +81,7 @@
   gap: 9px;
 }
 
-.product-actions .product-action {
-  width: 100%;
-  min-height: 45px;
-  border-radius: 999px;
-  justify-content: center;
-  cursor: pointer;
+.product-action {
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -90,6 +89,11 @@
   background: transparent;
   color: var(--button-olive);
   transition: none;
+}
+
+.product-actions .product-action {
+  width: 100%;
+  min-height: 45px;
 }
 
 .product-action__label {
@@ -115,7 +119,7 @@
   clip-path: inset(0);
 }
 
-.product-actions .product-action:focus-visible {
+.product-action:focus-visible {
   outline: 2px solid var(--button-olive);
   outline-offset: 3px;
 }

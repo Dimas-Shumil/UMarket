@@ -29,6 +29,12 @@ export function actionButton(label, solid, href=null) {
     animation=run;
     run.onfinish=()=>{if(animation===run) animation=null;};
   }
+  button.setSolid = value => {
+    if(solid===value) return;
+    solid=value;
+    button.classList.toggle('product-action--solid',solid);
+    update();
+  };
   button.addEventListener('pointerenter',event=>{if(event.pointerType!=='touch'){hovered=true;update();}});
   button.addEventListener('pointerleave',()=>{hovered=false;update();});
   button.addEventListener('focus',update);

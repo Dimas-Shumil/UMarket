@@ -5,6 +5,7 @@
 .account-nav { min-width:0; background:#f1eae1; border-radius: var(--card-radius); padding: 12px; }
 .account-nav-summary { display: none; }
 .account-nav-list { display:grid; gap:4px; }
+.account-nav-list .account-live-logout { color:var(--olive); }
 .account-nav-link { display:flex; align-items:center; gap:11px; min-height:46px; padding:10px 12px; border-radius:9px; font-size:.86rem; font-weight:600; text-align:left; overflow-wrap:anywhere; }
 .account-nav-link .icon { width:20px; height:20px; }
 .account-nav-link:hover { background:#e8dfd0; }
@@ -92,3 +93,11 @@
 .account-live-section select { min-width:0; max-width:100%; min-height:44px; padding:8px 12px; background:var(--milk); color:var(--ink); border:1px solid #b9aa96; border-radius:9px; }
 @media (max-width:1100px) { .account-real-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width:700px) { .account-live-section { gap:14px; } .account-facts { grid-template-columns:1fr; gap:5px; } .account-facts dd { margin-bottom:8px; } }
+
+@media (max-width: 900px) {
+  .account-nav-list.account-live-nav { grid-template-columns:repeat(2,minmax(0,1fr)); padding:8px; }
+}
+
+@media (max-width: 700px) {
+  .account-nav:has(.account-live-nav) { display: none; }
+}

@@ -156,9 +156,15 @@
 .collection__track li { scroll-snap-align: start; min-width: 0; overflow: hidden; border-radius: 9px; background: #ead9c5; }
 .collection__track { scrollbar-width: none; }
 .collection__track::-webkit-scrollbar { display: none; }
-.collection__track li { display: grid; align-items: center; aspect-ratio: 1.65; }
-.collection__track img { width: 100%; height: auto; object-fit: contain; transition: transform .45s ease; }
-.collection__track li:hover img { transform: scale(1.035); }
+.collection__track li { position: relative; aspect-ratio: 1.65; }
+.collection__track li > a { position: absolute; inset: 0; display: grid; place-items: center; }
+.collection__track li > a:focus-visible { outline-offset: -4px; }
+.collection__track img { width: 92%; height: 92%; object-fit: contain; transition: transform .45s ease; }
+.collection__track [data-preview-product="new-pendant"] img { width: 100%; transform: scale(1.38); }
+@media (hover: hover) {
+  .collection__track li:hover img { transform: scale(1.035); }
+  .collection__track [data-preview-product="new-pendant"]:hover img { transform: scale(1.42); }
+}
 .collection__arrows { display: flex; justify-content: space-between; pointer-events: none; position: absolute; inset: 50% -4px auto; transform: translateY(-50%); }
 .collection__arrows .icon-button {
   position: relative;

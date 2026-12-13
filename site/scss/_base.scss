@@ -4,6 +4,7 @@
 
 html {
   scroll-behavior: smooth;
+  scrollbar-color: var(--button-olive) var(--milk);
   scroll-padding-top: calc(var(--header-top) + var(--header-size) + 18px);
 }
 

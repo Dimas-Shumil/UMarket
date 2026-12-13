@@ -13,6 +13,7 @@ import { attachCatalog } from './admin-catalog.routes.js';
 import { attachBranches } from './branches.routes.js';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
+import { createApiRateLimiter } from '../middleware/rate-limit.js';
 import { z } from 'zod';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +48,23 @@ function navigation(activePath, isOwner) {
     const current = path === activePath ? ' aria-current="page"' : '';
     return `<a href="${href}"${current}>${label}</a>`;
   }).join('\n      ');
+}
+
+function adminReadRateLimiter(guard) {
+  const reads = express.Router();
+  const ipLimit = createApiRateLimiter({ limit: 1200, identifier: 'admin-read-ip' });
+  const employeeLimit = createApiRateLimiter({
+    limit: 600, identifier: 'admin-read', keyGenerator: req => req.employee.id,
+  });
+  reads.use((req, _res, next) => {
+    if (req.method !== 'GET' || !guard.hasSessionCookie(req)) return next('router');
+    next();
+  });
+  reads.use(ipLimit, guard.load, async (req, _res, next) => {
+    if (await guard.employee(req)) return next();
+    next('router');
+  }, employeeLimit);
+  return reads;
 }
 
 export function adminRoutes(db, security, env) {
@@ -105,5 +123,5 @@ export function adminRoutes(db, security, env) {
     if (await guard.employee(req)) return res.redirect('/admin');
     res.sendFile(file('login'));
   });
-  return { api, pages, media };
+  return { api, pages, media, readRateLimit: adminReadRateLimiter(guard) };
 }

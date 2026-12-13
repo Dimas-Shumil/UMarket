@@ -4,7 +4,7 @@ import {make} from './shopping-ui.js';
 import {actionButton} from './button-motion.js';
 import {money,categories} from './catalog-model.js';
 import {renderOrderDetails,orderLabels} from './buyer-order-view.js';
-const names={'':'Обзор',orders:'Мои заказы',fittings:'Мои примерки',consultations:'Мои консультации',collection:'Моя ювелирная коллекция',favorites:'Избранное',documents:'Документы',profile:'Персональные данные',addresses:'Адреса доставки',settings:'Безопасность'};
+export const accountSections={'':'Обзор',orders:'Мои заказы',fittings:'Мои примерки',consultations:'Мои консультации',collection:'Моя ювелирная коллекция',favorites:'Избранное',documents:'Документы',profile:'Персональные данные',addresses:'Адреса доставки',settings:'Безопасность'};
 const fittings={PENDING_CONFIRMATION:'Ожидает подтверждения',CONFIRMED:'Резерв подтверждён',SCHEDULED:'Посещение согласовано',IN_PROGRESS:'Примерка проходит',COMPLETED:'Примерка завершена',CANCELLED:'Примерка отменена'};
 const consultations={NEW:'Обращение получено',IN_PROGRESS:'Консультация в работе',WAITING_CUSTOMER:'Ожидается ваш ответ',COMPLETED:'Консультация завершена',CANCELLED:'Консультация отменена'};
 const outcomes={PURCHASED:'Изделие приобретено',NO_PURCHASE:'Завершена без покупки',NO_SHOW:'Посещение не состоялось'};
@@ -29,8 +29,24 @@ export async function renderLiveAccount({content,nav,context}){
  const current=section==='notifications'?'':section;
  const message=e('p','','account-live');message.setAttribute('role','status');const error=text=>message.textContent=text;
  const get=path=>buyerRequest(path);const mutate=(path,body,method='POST')=>buyerRequest(path,{method,csrf:context.csrf,body});
- const title=e('h1',names[current]||'Личный кабинет','account-heading');title.tabIndex=-1;content.replaceChildren(title,message);
- const details=e('details',null,'account-nav-details');details.open=matchMedia('(min-width: 901px)').matches;details.append(e('summary','Разделы','account-nav-summary'));const list=e('div',null,'account-nav-list');for(const [key,label] of Object.entries(names)){const item=a(label,key==='favorites'?'/favorites':'/account'+(key?'/'+key:''));item.className='account-nav-link';if(key===current)item.setAttribute('aria-current','page');list.append(item);}list.append(button('Выйти',async b=>{b.disabled=true;try{await authRequest('logout',{method:'POST',csrf:context.csrf});content.replaceChildren();location.replace('/account');}catch(err){error(err.message);b.disabled=false;}}));details.append(list);nav.replaceChildren(details);nav.hidden=false;
+ const title=e('h1',accountSections[current]||'Личный кабинет','account-heading');title.tabIndex=-1;content.replaceChildren(title,message);
+ const list=e('div',null,'account-nav-list account-live-nav');
+ for(const [key,label] of Object.entries(accountSections)){
+   const item=a(label,key==='favorites'?'/favorites':'/account'+(key?'/'+key:''));
+   item.className='account-nav-link';
+   if(key===current)item.setAttribute('aria-current','page');
+   list.append(item);
+ }
+ const logout=e('button','Выйти','account-nav-link account-live-logout');
+ logout.type='button';
+ logout.addEventListener('click',async()=>{
+   logout.disabled=true;
+   try{await authRequest('logout',{method:'POST',csrf:context.csrf});content.replaceChildren();location.replace('/account');}
+   catch(err){error(err.message);logout.disabled=false;}
+ });
+ list.append(logout);
+ nav.replaceChildren(list);
+ nav.hidden=false;
  const host=e('div',null,'account-live-section');content.append(host);const loading=p('Загрузка…');loading.setAttribute('role','status');host.append(loading);
  const reset=()=>location.reload();
  const paginate=(data,search)=>{const n=actions();const prev=button('Назад',()=>{search.set('page',String(data.page-1));location.search=search;});prev.disabled=data.page<=1;const next=button('Далее',()=>{search.set('page',String(data.page+1));location.search=search;});next.disabled=data.page*data.limit>=data.total;n.append(prev,p(`Страница ${data.page} · всего ${data.total}`),next);return n;};

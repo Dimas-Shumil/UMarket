@@ -30,7 +30,8 @@ export function createApp({ env, probe, logger = createLogger(env), rateLimitOpt
   }));
   app.use(createSecurityMiddleware(env));
   app.use((_req, res, next) => { res.setHeader('X-Robots-Tag', 'noindex, nofollow'); next(); });
-  app.use('/api', createApiRateLimiter(rateLimitOptions));
+  if (admin?.readRateLimit) app.use('/api/admin', admin.readRateLimit);
+  app.use('/api', createApiRateLimiter({ ...rateLimitOptions, skip: req => Boolean(req.employee) }));
   app.get('/api/live', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true, service: 'jewelry-market' }));
   app.get('/api/health', createHealthHandler({ probe, timeoutMs: healthTimeoutMs }));
   app.use('/api', createCsrfProtection(env));

@@ -80,3 +80,59 @@ test('admin navigation keeps the same ordered links across accessible pages', as
     }
   }
 });
+
+test('verified admin reads have an employee budget independent of public requests', async t => {
+  const env = { NODE_ENV: 'test', APP_URL: 'http://localhost:3000', PORT: 3000, TRUST_PROXY: 0, LOG_LEVEL: 'silent' };
+  const crypt = security('01'.repeat(32));
+  const ownerToken = 'a'.repeat(43);
+  const staffToken = 'b'.repeat(43);
+  const unknownToken = 'c'.repeat(43);
+  const sessions = new Map([
+    [crypt.digest('session', ownerToken), 'owner'],
+    [crypt.digest('session', staffToken), 'staff'],
+  ]);
+  let sessionReads = 0, employeeReads = 0;
+  const db = {
+    session: { findFirst: async ({ where }) => {
+      sessionReads++;
+      const userId = sessions.get(where.tokenDigest);
+      return userId ? { userId, scope: 'ADMIN', user: { status: 'ACTIVE' }, lastSeenAt: new Date() } : null;
+    } },
+    employee: { findFirst: async ({ where }) => {
+      employeeReads++;
+      return { id: where.userId, role: where.userId === 'owner' ? 'OWNER' : 'STAFF',
+        user: { email: where.userId + '@example.test' } };
+    } },
+  };
+  const server = createApp({ env, probe: async () => 1, rateLimitOptions: { limit: 2 },
+    admin: adminRoutes(db, crypt, env) }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const call = (path, token, method = 'GET') => fetch(base + path, {
+    method, headers: { origin: env.APP_URL, ...(token && { cookie: 'um_admin_session=' + token }) },
+  });
+
+  // Anonymous reads still consume the shared IP budget.
+  assert.equal((await call('/api/live')).status, 200);
+  assert.equal((await call('/api/admin/me', unknownToken)).status, 401);
+  assert.equal((await call('/api/live')).status, 429);
+  assert.equal((await call('/api/admin/auth/login', ownerToken, 'POST')).status, 429);
+  assert.equal((await call('/api/admin/auth/logout', ownerToken, 'POST')).status, 429);
+
+  // The navigation context and employee page use the same verified budget.
+  const context = await call('/api/admin/auth/context', ownerToken);
+  assert.equal(context.status, 200);
+  assert.equal((await context.json()).authenticated, true);
+  for (let index = 0; index < 599; index++) {
+    const response = await call('/api/admin/me', ownerToken);
+    assert.equal(response.status, 200);
+    await response.json();
+  }
+  assert.equal(sessionReads, 601);
+  assert.equal(employeeReads, 600);
+  const limited = await call('/api/admin/me', ownerToken);
+  assert.equal(limited.status, 429);
+  assert.equal((await limited.json()).error.code, 'RATE_LIMITED');
+  assert.equal((await call('/api/admin/me', staffToken)).status, 200);
+});
