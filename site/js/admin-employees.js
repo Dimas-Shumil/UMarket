@@ -1,4 +1,9 @@
-import { request, context, goLogin, roleNames } from './admin.js';
+import { roleNames } from './admin.js';
+import { registerPage } from './admin-navigation.js';
+
+export function mountPage(scope) {
+const {document,window,location,history,request,context,goLogin,setInterval,clearInterval,setTimeout,clearTimeout}=scope;
+
 const find = s => document.querySelector(s);
 const editor = find('[data-editor]'), profile = find('[data-profile-form]'), branchForm = find('[data-branches-form]'), confirmForm = find('[data-confirm-form]');
 const filters = find('[data-filters]'), list = find('[data-employees]'), notice = find('[data-admin-status]'), editorNotice = find('[data-editor-status]');
@@ -184,4 +189,8 @@ async function init() {
     find('[data-admin-content]').hidden = false; find('[data-create]').disabled = false; find('[data-admin-logout]').disabled = false; await refresh();
   } catch (error) { fail(error); }
 }
-void init();
+scope.guard=()=>({busy,dirty:editor.open&&(profileDirty||branchesDirty)});
+return init();
+
+}
+registerPage(import.meta.url, mountPage);

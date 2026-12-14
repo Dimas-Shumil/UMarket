@@ -1,8 +1,13 @@
-import { context, request, goLogin, roleNames } from './admin.js';
+import { roleNames } from './admin.js';
+import { registerPage } from './admin-navigation.js';
 import { mediaEditor } from './admin-media.js';
 import { money } from './catalog-model.js';
 import { button, conditions, element, field, itemBranches, itemPath, itemStatuses, mountItemList }
   from './admin-item-list.js';
+
+export function mountPage(scope) {
+const {document,window,location,history,request,context,goLogin,setInterval,clearInterval,setTimeout,clearTimeout}=scope;
+
 
 const $ = id => document.getElementById(id);
 const form = $('item-form');
@@ -51,7 +56,7 @@ const dirty = () => !$('inventory-editor').hidden &&
   (mainDirty() || priceDirty() || media.dirty() || Boolean($('item-reason').value.trim()));
 const locked = () => writing || galleryBusy;
 
-const media = mediaEditor({
+const media = mediaEditor({ scope,
   kind: 'items', getRecord: () => current, mainDirty: () => mainDirty() || priceDirty(),
   canEdit: item => item.commands.includes('media'),
   lock: state => { galleryBusy = state; updateControls(); },
@@ -457,14 +462,15 @@ async function init() {
   try {
     if (!(await context()).authenticated) return goLogin();
     me = await request('/me');
-    branches = await itemBranches(me.role);
+    branches = await itemBranches(me.role, request);
     $('identity').textContent = me.email + ' · ' + roleNames[me.role];
     $('logout').disabled = false;
     $('inventory-status').textContent = '';
     $('inventory-list').hidden = false;
-    list = mountItemList($('inventory-list'), {
+    list = mountItemList($('inventory-list'), { scope,
       productId, branches, openItem, addItem: branches.some(branch => branch.active !== false) ? createDraft : undefined
     });
+    await list.ready;
     if (selectedItem) await openItem(selectedItem);
     else if (params.get('new') === '1' && branches.some(branch => branch.active !== false)) createDraft();
   } catch (error) {
@@ -472,4 +478,8 @@ async function init() {
     $('inventory-status').textContent = error.message;
   }
 }
-void init();
+scope.guard=()=>({busy:locked()||!!media?.busy(),dirty:dirty()});
+return init();
+
+}
+registerPage(import.meta.url, mountPage);

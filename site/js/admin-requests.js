@@ -1,4 +1,9 @@
-import {context,request,goLogin,roleNames} from './admin.js';
+import { roleNames } from './admin.js';
+import { registerPage } from './admin-navigation.js';
+
+export function mountPage(scope) {
+const {document,window,location,history,request,context,goLogin,setInterval,clearInterval,setTimeout,clearTimeout}=scope;
+
 const kind=location.pathname.startsWith('/admin/fittings')?'fittings':'consultations',fit=kind==='fittings';
 const $=id=>document.getElementById(id),root=$('requests-content'),notice=$('requests-status'),summary=$('requests-summary');
 const states={PENDING_CONFIRMATION:'Ожидает подтверждения',CONFIRMED:'Наличие подтверждено',SCHEDULED:'Посещение согласовано',IN_PROGRESS:'В работе',COMPLETED:'Завершена',CANCELLED:'Отменена',NEW:'Новая',WAITING_CUSTOMER:'Ожидает ответа клиента'};
@@ -40,4 +45,8 @@ async function init(){if(!(await context()).authenticated)return goLogin();me=aw
  if(fit)filters.append(label('Филиал-источник',select('sourceBranchId',branchOptions)),label('Филиал назначения',select('destinationBranchId',branchOptions)),label('Состояние резерва',select('reservationStatus',[['','Все'],['ACTIVE','Активен'],['CANCELLED','Отменён'],['EXPIRED','Истёк'],['COMPLETED','Завершён']])),label('Проблемы',select('problem',[['','Все'],['yes','Есть'],['no','Нет']])),label('Просроченные действия',select('overdue',[['','Все'],['yes','Только просроченные']])),label('Вид даты',select('dateField',[['requested','Желаемая'],['scheduled','Согласованная']])));
  else filters.append(label('Способ связи',select('contactMethod',[['','Все'],['PHONE','Телефон'],['EMAIL','Email']])),label('Назначение',select('unassigned',[['','Все'],['yes','Без ответственного']])));
  filters.append(label('От (местное время ПК)',from),label('До, не включая (местное время ПК)',to),submit);filters.onsubmit=e=>{e.preventDefault();page=1;refresh().catch(fail);};listing=el('div');detail=el('div');root.append(filters,listing,detail);root.hidden=false;notice.textContent='';await refresh();const id=new URLSearchParams(location.search).get('id');if(id)await open(id);}
-init().catch(fail);
+scope.guard=()=>({busy});
+return init().catch(fail);
+
+}
+registerPage(import.meta.url, mountPage);

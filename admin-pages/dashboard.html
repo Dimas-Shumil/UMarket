@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Рабочий кабинет — Ювелирный Маркет</title>
   <link rel="stylesheet" href="/site/css/admin.min.css">
   <script type="module" src="/site/js/admin.js"></script>
@@ -18,19 +18,32 @@
       <button type="button" class="subtle" data-admin-logout disabled>Выйти</button>
     </nav>
     <main class="dashboard-content">
-      <h1>Рабочий кабинет</h1>
-      <p class="muted">Добро пожаловать в систему управления.</p>
+      <div class="overview-heading"><div><h1>Рабочий кабинет</h1><p class="muted">Обзор деятельности вашей торговой сети</p></div><span class="scope-label">Доступные филиалы</span></div>
       <p class="notice" role="status" data-admin-status>Загрузка…</p>
       <section data-admin-content hidden>
-        <div class="metrics">
-          <div class="panel metric"><span class="muted">Доступные филиалы</span><strong data-branch-count></strong></div>
-          <div class="panel metric"><span class="muted">Ваша роль</span><strong data-role-label></strong></div>
+        <div class="metrics overview-metrics">
+          <div class="panel metric"><span class="muted">Новые заказы</span><strong data-overview="pending">—</strong><a href="/admin/orders">Подробнее</a></div>
+          <div class="panel metric"><span class="muted">Активные резервы</span><strong data-overview="reservations">—</strong><a href="/admin/reservations">Подробнее</a></div>
+          <div class="panel metric"><span class="muted">Офлайн-продажи · 7 дней</span><strong data-overview="sales">— ₽</strong><a href="/admin/sales">Подробнее</a></div>
+          <div class="panel metric"><span class="muted">Филиалы</span><strong data-branch-count></strong><a href="/admin/branches">Подробнее</a></div>
         </div>
-        <h2>Ваши филиалы</h2>
-        <p class="muted" data-empty hidden>Вам пока не назначены филиалы. Обратитесь к администратору.</p>
-        <ul class="branch-list" data-branches></ul>
-        <section class="panel branch-detail" data-branch-detail hidden aria-live="polite">
-          <h2 data-branch-name></h2><p data-branch-address></p><p class="muted" data-branch-code></p>
+        <div class="overview-grid">
+          <section class="panel overview-panel"><div class="overview-panel-head"><h2>Динамика офлайн-продаж</h2><span class="muted">7 дней · местное время</span></div><div data-sales-chart class="overview-chart-empty muted">Загрузка показателей…</div></section>
+          <section class="panel overview-panel overview-attention-panel"><h2>Требуют внимания</h2><div class="overview-attention">
+            <a href="/admin/orders"><span>Новые заказы</span><strong data-overview="pending">—</strong></a>
+            <a href="/admin/orders"><span>Срочные подтверждения</span><strong data-overview="urgent">—</strong></a>
+            <a href="/admin/fittings"><span>Примерки к подтверждению</span><strong data-overview="fittings">—</strong></a>
+            <a href="/admin/transfers"><span>Перемещения в пути</span><strong data-overview="transfers">—</strong></a>
+          </div></section>
+        </div>
+        <section class="panel overview-panel overview-branches">
+          <h2>Ваши филиалы</h2>
+          <p class="muted" data-empty hidden>Вам пока не назначены филиалы. Обратитесь к администратору.</p>
+          <ul class="branch-list" data-branches></ul>
+          <section class="panel branch-detail" data-branch-detail hidden aria-live="polite">
+            <h2 data-branch-name></h2><p data-branch-address></p><p class="muted" data-branch-code></p>
+          </section>
+          <p class="overview-role">Ваша роль: <strong data-role-label></strong></p>
         </section>
       </section>
       <noscript>Для работы необходимо включить JavaScript.</noscript>

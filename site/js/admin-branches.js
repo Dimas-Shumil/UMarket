@@ -1,4 +1,9 @@
-import { request, context, goLogin, roleNames } from './admin.js';
+import { roleNames } from './admin.js';
+import { registerPage } from './admin-navigation.js';
+
+export function mountPage(scope) {
+const {document,window,location,history,request,context,goLogin,setInterval,clearInterval,setTimeout,clearTimeout}=scope;
+
 
 const byId = id => document.getElementById(id);
 const form = byId('card'), fields = form.elements, editor = byId('editor'), filters = byId('filters');
@@ -177,7 +182,8 @@ byId('next').onclick = () => { page++; void refresh(); };
 byId('prev').onclick = () => { page--; void refresh(); };
 byId('logout').onclick = () => run(async () => { await request('/auth/logout','POST'); goLogin(); });
 window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
-void run(async () => {
+scope.guard=()=>({busy,dirty:editor.open&&dirty});
+return run(async () => {
   if (!(await context()).authenticated) return goLogin();
   const me = await request('/me'); owner = me.role === 'OWNER';
   byId('identity').textContent = me.email + ' · ' + roleNames[me.role];
@@ -185,3 +191,6 @@ void run(async () => {
   if (owner) filters.elements.status.value = 'all';
   byId('logout').disabled = false; await refresh();
 });
+
+}
+registerPage(import.meta.url, mountPage);

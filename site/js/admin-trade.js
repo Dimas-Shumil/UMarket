@@ -1,4 +1,9 @@
-import { context, request, goLogin, roleNames } from './admin.js';
+import { roleNames } from './admin.js';
+import { registerPage } from './admin-navigation.js';
+
+export function mountPage(scope) {
+const {document,window,location,history,request,context,goLogin,setInterval,clearInterval,setTimeout,clearTimeout}=scope;
+
 const $=id=>document.getElementById(id), root=$('trade-content'), detail=$('trade-detail');
 const page=document.body.dataset.tradePage, params=new URLSearchParams(location.search);
 const purposeNames={PURCHASE:'Покупка',FITTING:'Примерка',PICKUP:'Самовывоз'};
@@ -82,4 +87,8 @@ async function setupDeliverySettings(){let data=await request('/settings/deliver
 async function init(){if(!(await context()).authenticated)return goLogin();me=await request('/me');branches=(await request(me.role==='OWNER'?'/branches?status=all&limit=100':'/branches')).branches;$('identity').textContent=`${me.email} · ${roleNames[me.role]}`;$('logout').disabled=false;$('logout').addEventListener('click',async()=>{if(busy||retry)return notice('Сначала завершите операцию.');try{await request('/auth/logout','POST');goLogin();}catch(e){fail(e);}});root.hidden=false;notice('');if(page==='settings'){await setupSettings();await setupDeliverySettings();return;}
   root.append(btn(page==='reservations'?'Создать резерв':'Оформить продажу',()=>candidates(page==='reservations'?'reserve':'sale',page==='reservations'?createReservationForm:saleForm,params.get('q')||'')));
   filtersForm=el('form');const q=input('q','search');q.maxLength=200;q.value=params.get('q')||'';const controls=fields(label('Поиск',q),label('Филиал',branchSelect()));if(page==='reservations')controls.append(label('Назначение',select('purpose',[['','Все'],...options(purposeNames)])),label('Статус',select('status',[['','Все'],...options(statusNames)])));else controls.append(label('С (включительно)',input('from','datetime-local')),label('До (не включительно)',input('to','datetime-local')));filtersForm.append(controls);formSubmit(filtersForm,'Найти',()=>{listPage=1;return refresh();});listBox=el('div');root.append(filtersForm,listBox);await refresh();if(page==='reservations'&&params.get('id'))await openReservation(params.get('id'));if(page==='sales'&&params.get('id'))await openSale(params.get('id'));else if(page==='sales'&&params.get('reservation')){const r=await request('/reservations/'+encodeURIComponent(params.get('reservation')));if(r.origin!=='EMPLOYEE'||r.item.transfer||r.status!=='ACTIVE'||r.overdue||r.blockedByPayment||!r.identified)throw new Error('Резерв недоступен для продажи.');await saleForm(r.item,r);}else if(params.get('q')&&(page==='sales'||params.get('candidate')==='1'))await candidates(page==='sales'?'sale':'reserve',page==='sales'?saleForm:createReservationForm,params.get('q'));}
-window.addEventListener('beforeunload',e=>{if(busy||retry){e.preventDefault();e.returnValue='';}});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});setInterval(updateListClocks,1000);void init().catch(fail);
+window.addEventListener('beforeunload',e=>{if(busy||retry){e.preventDefault();e.returnValue='';}});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});setInterval(updateListClocks,1000);scope.guard=()=>({busy:busy||!!retry});
+return init().catch(fail);
+
+}
+registerPage(import.meta.url, mountPage);

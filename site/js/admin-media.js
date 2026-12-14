@@ -1,9 +1,10 @@
-import { request, uploadPhoto, goLogin } from './admin.js';
-const $=id=>document.getElementById(id);
+import { request as defaultRequest, uploadPhoto as defaultUpload, goLogin as defaultLogin } from './admin.js';
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
 const btn=(text,action,cls='subtle')=>{const b=el('button',text,cls);b.type='button';b.onclick=action;return b;};
 const asPayload=rows=>rows.map(({assetId,altText})=>({assetId,altText}));
-export function mediaEditor({getRecord,mainDirty,lock,onSaved,kind='products',canEdit=r=>r.status!=='ARCHIVED'}){
+export function mediaEditor({scope,getRecord,mainDirty,lock,onSaved,kind='products',canEdit=r=>r.status!=='ARCHIVED'}){
+  const {document,request,uploadPhoto,goLogin}=scope||{document:globalThis.document,request:defaultRequest,uploadPhoto:defaultUpload,goLogin:defaultLogin};
+  const $=id=>document.getElementById(id);
   if(!$('media-editor'))return null;
   const imageNodes=new Map();
   let record=null,version=null,rows=[],initial=[],staged=new Set(),pending=[],running=false,loading=false,revision=0,saveOperation=null,dragged=null;
@@ -13,6 +14,7 @@ export function mediaEditor({getRecord,mainDirty,lock,onSaved,kind='products',ca
   const dirty=()=>pending.length>0||staged.size>0||JSON.stringify(asPayload(rows))!==JSON.stringify(asPayload(initial));
   const busy=()=>running||loading;
   function release(){for(const p of pending)if(p.preview)URL.revokeObjectURL(p.preview);}
+  scope?.onDispose(()=>{revision++;release();imageNodes.clear();});
   function reset(r){revision++;release();imageNodes.clear();record=r;version=null;rows=[];initial=[];staged.clear();pending=[];saveOperation=null;loading=false;render();message(r?'Откройте вкладку для загрузки галереи.':'Сначала сохраните основные сведения.');}
   function error(e){if(e.status===401){goLogin();return;}message(e.message);}
   async function load(){if(!record||loading||running||version!==null)return;const token=++revision;loading=true;render();try{const result=await request(base());if(revision!==token)return;version=result.version;rows=result.media;initial=structuredClone(rows);message(version!==getRecord()?.version?'Карточка изменилась в другой вкладке. Обновите данные редактора перед сохранением.':rows.length?'Фотографии сохранены':'Нет фотографий. Добавьте первый ракурс.');}catch(e){if(revision===token)error(e);}finally{if(revision===token){loading=false;render();}}}

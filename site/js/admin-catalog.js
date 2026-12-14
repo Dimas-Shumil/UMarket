@@ -1,6 +1,11 @@
 import { itemBranches, itemPath, mountItemList } from './admin-item-list.js';
 import { mediaEditor } from './admin-media.js';
-import { request, context, goLogin, roleNames } from './admin.js';
+import { roleNames } from './admin.js';
+import { registerPage } from './admin-navigation.js';
+
+export function mountPage(scope) {
+const {document,window,location,history,request,context,goLogin,setInterval,clearInterval,setTimeout,clearTimeout}=scope;
+
 const $=id=>document.getElementById(id), el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
 const pageType=document.body.dataset.catalogPage, product=pageType.startsWith('product'), endpoint='/'+(product?'products':pageType), isEditor=pageType==='product-edit';
 const form=$('record'), fields=form.elements, labels={DRAFT:'Черновик',PUBLISHED:'Опубликовано',ARCHIVED:'Архив'};
@@ -10,7 +15,7 @@ const notice=msg=>{$('notice').textContent=msg;}, feedback=msg=>{$('feedback').t
 function fail(e){if(e.status===401){goLogin();return;} notice(e.message||'Ошибка запроса.');}
 function mainDirty(){return !$('editor').hidden&&JSON.stringify(payload())!==baseline;}
 function dirty(){return mainDirty()||!!media?.dirty();}
-const media=mediaEditor({getRecord:()=>row,mainDirty,lock,onSaved:async()=>{const current=await request(endpoint+'/'+row.id);display(current);showTab('media');await media.load();}});
+const media=mediaEditor({ scope,getRecord:()=>row,mainDirty,lock,onSaved:async()=>{const current=await request(endpoint+'/'+row.id);display(current);showTab('media');await media.load();}});
 function allowLeave(){return !busy&&!media?.busy()&&(!dirty()||confirm('Отменить несохранённые изменения?'));}
 window.addEventListener('beforeunload',event=>{if(dirty()||busy||media?.busy()){event.preventDefault();event.returnValue='';}});
 function payload(){
@@ -28,9 +33,9 @@ function photos(host,rows){host.replaceChildren();if(!rows.length)host.append(el
 async function showItems() {
   if (itemList || !row) return;
   const target = row;
-  itemBranchList ||= await itemBranches('OWNER');
+  itemBranchList ||= await itemBranches('OWNER', request);
   if (row !== target || itemList) return;
-  itemList = mountItemList($('items'), {
+  itemList = mountItemList($('items'), { scope,
     productId: target.id, branches: itemBranchList,
     addItem: target.status === 'ARCHIVED' ? undefined : () => {
       if (allowLeave()) {
@@ -79,4 +84,8 @@ $('compare').onclick=async()=>{try{latest=await request(endpoint+'/'+row.id);$('
 $('reload').onclick=async()=>{if(busy||media?.busy())return;if(media?.dirty()){feedback('Сначала отмените несохранённые изменения фотографий.');return;}if(!confirm('Заменить несохранённые данные актуальной версией?'))return;try{if(product)await loadDirectories();display(await request(endpoint+'/'+row.id));}catch(e){feedback(e.message);}};
 $('logout').onclick=async()=>{if(!allowLeave())return;try{await request('/auth/logout','POST');baseline=JSON.stringify(payload());goLogin();}catch(e){fail(e);}};
 async function init(){try{if(!(await context()).authenticated)return goLogin();const me=await request('/me');if(me.role!=='OWNER')return goLogin();$('identity').textContent=me.email+' · '+roleNames[me.role];$('logout').disabled=false;await loadDirectories();if(isEditor){const id=location.pathname.split('/')[3];display(id==='new'?null:await request(endpoint+'/'+id));}else{$('catalog-list').hidden=$('create').hidden=false;$('product-filters').hidden=!product;await list();}}catch(e){fail(e);}}
-void init();
+scope.guard=()=>({busy:busy||!!media?.busy(),dirty:dirty()});
+return init();
+
+}
+registerPage(import.meta.url, mountPage);

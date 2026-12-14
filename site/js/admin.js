@@ -1,10 +1,12 @@
+import { loadOverview } from './admin-overview.js';
+import { registerPage } from './admin-navigation.js';
 const find = selector => document.querySelector(selector);
 const status = message => { find('[data-admin-status]').textContent = message; };
 let csrf;
 const roleNames = { OWNER: 'Владелец', MANAGER: 'Управляющий', STAFF: 'Сотрудник' };
-async function request(path, method = 'GET', body) {
+async function request(path, method = 'GET', body, options = {}) {
   const response = await fetch('/api/admin' + path, { method, credentials: 'same-origin', cache: 'no-store',
-    headers: method === 'GET' ? {} : { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf || '' },
+    signal: options.signal, headers: method === 'GET' ? {} : { 'Content-Type': 'application/json', 'X-CSRF-Token': options.csrf ?? csrf ?? '' },
     ...(body ? { body: JSON.stringify(body) } : {}) });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
@@ -40,7 +42,10 @@ async function login() {
   try { if ((await context()).authenticated) location.replace('/admin'); else submit.disabled = false; }
   catch { status('Не удалось подключиться. Обновите страницу.'); }
 }
-async function dashboard() {
+export async function mountPage(scope) {
+  const {document,window,location,request,context,goLogin}=scope;
+  const find=selector=>document.querySelector(selector);
+  const status=message=>{find('[data-admin-status]').textContent=message;};
   const logout = find('[data-admin-logout]'), content = find('[data-admin-content]'), list = find('[data-branches]');
   const detail = find('[data-branch-detail]');
   let revision = 0;
@@ -88,16 +93,16 @@ async function dashboard() {
   });
   try {
     if (!(await context()).authenticated) return goLogin();
-    logout.disabled = false; await refresh();
+    logout.disabled = false; await refresh(); await loadOverview(request,document);
   } catch (error) { fail(error); }
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 }
 if (document.body.dataset.adminPage === 'login') void login();
-else if (document.body.dataset.adminPage === 'dashboard') void dashboard();
-export function uploadPhoto(path,file,operationId,progress){
+registerPage(import.meta.url, mountPage);
+export function uploadPhoto(path,file,operationId,progress,token=csrf){
   return new Promise((resolve,reject)=>{
     const xhr=new XMLHttpRequest();xhr.open('POST','/api/admin'+path);xhr.timeout=210000;
-    xhr.setRequestHeader('X-CSRF-Token',csrf||'');xhr.setRequestHeader('X-Upload-Id',operationId);
+    xhr.setRequestHeader('X-CSRF-Token',token||'');xhr.setRequestHeader('X-Upload-Id',operationId);
     xhr.upload.onprogress=e=>{if(e.lengthComputable)progress(Math.round(e.loaded/e.total*100));};
     xhr.onload=()=>{let body;try{body=JSON.parse(xhr.responseText);}catch{body={};}if(xhr.status>=200&&xhr.status<300)resolve(body);else reject(Object.assign(new Error(body.error?.message||'Ошибка загрузки'),{status:xhr.status}));};
     xhr.onerror=xhr.ontimeout=xhr.onabort=()=>reject(new Error('Связь прервана. Можно повторить загрузку.'));
@@ -105,11 +110,3 @@ export function uploadPhoto(path,file,operationId,progress){
   });
 }
 export { request, context, goLogin, roleNames };
-
-// A scoped count of work awaiting the current employee; no polling in hidden tabs.
-const ordersNav = document.querySelector('.sidebar a[href="/admin/orders"]');
-if(ordersNav && !location.pathname.startsWith('/admin/orders')){
-  let checking=false;
-  const refreshOrdersCount=async()=>{if(document.hidden||checking)return;checking=true;try{const {pending}=await request('/orders/summary');ordersNav.textContent='Заказы'+(pending?` (${pending})`:'');}catch{ /* navigation remains usable */ }finally{checking=false;}};
-  void refreshOrdersCount();setInterval(refreshOrdersCount,20000);
-}

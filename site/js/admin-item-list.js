@@ -1,4 +1,4 @@
-import { request, goLogin } from './admin.js';
+import { request as defaultRequest, goLogin as defaultLogin } from './admin.js';
 import { money } from './catalog-model.js';
 
 export const itemStatuses = {
@@ -29,7 +29,7 @@ export function itemPath(id, productId) {
   if (productId) params.set('product', productId);
   return '/admin/inventory' + (params.size ? '?' + params : '');
 }
-export async function itemBranches(role) {
+export async function itemBranches(role, request=defaultRequest) {
   if (role !== 'OWNER') return (await request('/branches')).branches;
   const branches = [];
   for (let page = 1; ; page++) {
@@ -49,7 +49,8 @@ export function field(text, control) {
   return [label, control];
 }
 
-export function mountItemList(host, { productId, branches, openItem, addItem }) {
+export function mountItemList(host, { scope, productId, branches, openItem, addItem }) {
+  const {request,goLogin}=scope||{request:defaultRequest,goLogin:defaultLogin};
   const filters = element('div', null, 'catalog-fields inventory-filters');
   const query = element('input');
   query.type = 'search';
@@ -135,6 +136,8 @@ export function mountItemList(host, { productId, branches, openItem, addItem }) 
       pages.hidden = true;
     }
   }
-  void load();
-  return { refresh: load, destroy: () => { disposed = true; host.replaceChildren(); } };
+  const ready=load();
+  const destroy=()=>{disposed=true;host.replaceChildren();};
+  scope?.onDispose(destroy);
+  return { ready, refresh:load, destroy };
 }
