@@ -10,10 +10,11 @@ import { createApiRateLimiter } from './middleware/rate-limit.js';
 import { createHealthHandler } from './middleware/health.js';
 import { createCsrfProtection } from './middleware/csrf.js';
 import { createErrorHandler, notFoundHandler } from './middleware/error-handler.js';
+import {attachYooKassaWebhook,webhookPath} from './routes/payments.routes.js';
 
 const local = (relative) => fileURLToPath(new URL(relative, import.meta.url));
 
-export function createApp({ env, probe, logger = createLogger(env), rateLimitOptions, healthTimeoutMs, apiRouter, catalog, admin }) {
+export function createApp({ env, probe, logger = createLogger(env), rateLimitOptions, healthTimeoutMs, apiRouter, catalog, admin, paymentWebhook }) {
   if (typeof probe !== 'function') throw new TypeError('Database probe is required');
   const app = express();
   app.disable('x-powered-by');
@@ -31,6 +32,10 @@ export function createApp({ env, probe, logger = createLogger(env), rateLimitOpt
   app.use(createSecurityMiddleware(env));
   app.use((_req, res, next) => { res.setHeader('X-Robots-Tag', 'noindex, nofollow'); next(); });
   if (admin?.readRateLimit) app.use('/api/admin', admin.readRateLimit);
+  if(paymentWebhook){
+    if(env.NODE_ENV!=='test'||process.env.NODE_ENV!=='test'||process.env.JM_TEST_DB!=='1')throw new Error('Webhook requires isolated QA');
+    attachYooKassaWebhook(app,paymentWebhook);
+  }else app.post(webhookPath,(_req,res)=>res.set('Cache-Control','no-store').sendStatus(404));
   app.use('/api', createApiRateLimiter({ ...rateLimitOptions, skip: req => Boolean(req.employee) }));
   app.get('/api/live', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true, service: 'jewelry-market' }));
   app.get('/api/health', createHealthHandler({ probe, timeoutMs: healthTimeoutMs }));

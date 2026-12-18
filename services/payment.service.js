@@ -14,6 +14,7 @@ import { createYooKassaProvider, yookassaRequest, methodAmountAllowed } from './
 import { createYooKassaTransport } from './payments/yookassa-transport.js';
 import { yookassaObservation, retryDecision, RETRY_WINDOW_MS } from './payments/yookassa-policy.js';
 import { jsonSafe } from './order-policy.js';
+import { schedulePayment } from './payments/payment-sync-queue.js';
 
 // Internal service only. No public payment routes or client-controlled provider evidence.
 const transaction=(db,fn)=>db.$transaction(fn,{isolationLevel:'ReadCommitted',timeout:20000,maxWait:10000});
@@ -86,6 +87,7 @@ async function withPayment(db,id,operationId,context,work) {
     await lockLogisticsOrder(tx,ref.orderId);
     const p=await tx.payment.findUniqueOrThrow({where:{id},include:{deliveryQuote:{select:{expiresAt:true}}}});
     if(!sameProvider(p,context))conflict();
+    if(context.fence)await context.fence(tx);
     const prior=await tx.paymentCommand.findUnique({where:{id:operationId}});
     if(prior&&prior.paymentId!==id)conflict();
     return work(tx,p,prior,operationId);
@@ -101,7 +103,9 @@ async function begin(db,id,operationId,context) {
     if(p.reserveUntil<=time || p.deliveryQuote?.expiresAt<=time || await tx.orderIssue.count({where:{orderId:p.orderId,resolvedAt:null}})) {
       return {payment:await record(tx,p,op,'ABANDON',fp,{status:'CANCELLED',source:'LOCAL',reason:'NOT_SUBMITTED'}),send:false};
     }
-    return {payment:{...await record(tx,p,op,'SUBMIT',fp,{status:'SUBMITTING',source:'LOCAL',reason:'SUBMITTING'}),deliveryQuote:p.deliveryQuote},send:true};
+    const submitted=await record(tx,p,op,'SUBMIT',fp,{status:'SUBMITTING',source:'LOCAL',reason:'SUBMITTING'});
+    if(isYoo(context))await schedulePayment(tx,p.id,45000);
+    return {payment:{...submitted,deliveryQuote:p.deliveryQuote},send:true};
   });
 }
 async function applyObservation(db,id,operationId,context,observation,error,baselineVersion) {
@@ -118,6 +122,10 @@ async function applyObservation(db,id,operationId,context,observation,error,base
     if(changes.providerPaymentId&&await tx.payment.findFirst({where:{provider:p.provider,shopId:p.shopId,providerPaymentId:changes.providerPaymentId,id:{not:p.id}},select:{id:true}})){
       event={status:'UNKNOWN',source:'TRANSPORT',reason:'IDENTITY_CONFLICT'};changes={};
     }
+    if(isYoo(context)&&context.fence&&!Object.keys(changes).length&&event.status===p.status){
+      const last=await tx.paymentEvent.findUnique({where:{paymentId_version:{paymentId:p.id,version:p.version}}});
+      if(last?.reason===event.reason&&last?.source===event.source&&(!event.providerEventId||last.providerEventId?.split(':').at(-1)===event.providerEventId.split(':').at(-1)))return p;
+    }
     if(event.providerEventId){
       const existing=await tx.paymentEvent.findUnique({where:{paymentId_providerEventId:{paymentId:p.id,providerEventId:event.providerEventId}}});
       if(existing){if(Object.entries(event).some(([k,v])=>existing[k]!==v))conflict();return noop(tx,p,op,'OBSERVE_NOOP',fp);}
@@ -131,9 +139,11 @@ async function send(db,p,op,context,provider,kind,firstSentAt=p.updatedAt) {
   try {
     if(isYoo(context)&&kind==='submit'&&Date.now()>=Math.min(+p.reserveUntil,p.deliveryQuote?+p.deliveryQuote.expiresAt:Infinity,+firstSentAt+RETRY_WINDOW_MS))
       throw new Error('Submission window closed');
-    observation=await provider[kind](p);
+    observation=await provider[kind](p,context.signal);
   } catch(cause) { error=cause; }
-  return applyObservation(db,p.id,kind==='submit'?derivedId(op):op,context,observation,error,p.version);
+  const applied=await applyObservation(db,p.id,kind==='submit'?derivedId(op):op,context,observation,error,p.version);
+  if(error&&context.propagateTransportError)throw error;
+  return applied;
 }
 async function submitPayment(db,id,operationId,context) {
   const provider=context.adapter(),op=uuid(operationId);id=uuid(id);
@@ -191,11 +201,21 @@ export function createYooKassaQaService(env,fetchImpl) {
   const config=yookassaConfig(env);
   if(config.secretKey!=='mock-yookassa-09.2'||fetchImpl===globalThis.fetch)throw new Error('Требуется имитация HTTP ЮKassa без реальных реквизитов.');
   const adapter=createYooKassaProvider(config,createYooKassaTransport(config,fetchImpl));
+  const verifiedReads=new WeakSet();
   const context={identity:Object.freeze({provider:'YOOKASSA',shopId:config.shopId}),config,guard:tx=>assertYooKassaQaDatabase(tx,env),adapter:()=>adapter};
   return Object.freeze({
     create:(db,session,orderId,input,security,guestProof=null)=>createBuyerAttempt(db,session,orderId,input,security,context,guestProof),
     createAdmin:(db,session,orderId,input)=>createEmployeeAttempt(db,session,orderId,input,context),
     submit:(db,id,operationId)=>submitPayment(db,id,operationId,context),
-    recover:(db,id,operationId)=>recoverPayment(db,id,operationId,context)
+    recover:(db,id,operationId)=>recoverPayment(db,id,operationId,context),
+    // Only the isolated worker can invoke these methods with a verified API read.
+    read:async(id,signal)=>{const observation=await adapter.read(id,signal);verifiedReads.add(observation);return observation;},
+    list:query=>adapter.list(query),
+    markUncertainFenced:(db,p,fence)=>applyObservation(db,p.id,randomUUID(),{...context,fence},null,null,p.version),
+    recoverFenced:(db,id,operationId,fence,signal)=>recoverPayment(db,id,operationId,{...context,fence,signal,propagateTransportError:true}),
+    observeFenced:async(db,id,requestedId,observation,fence,baselineVersion)=>{
+      if(!verifiedReads.has(observation)||observation?.providerPaymentId!==requestedId)throw new Error('Unbound observation');
+      return applyObservation(db,id,randomUUID(),{...context,fence},observation,null,baselineVersion);
+    }
   });
 }

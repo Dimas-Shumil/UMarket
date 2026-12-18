@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import express from 'express';
+import {isYooKassaIp,notificationSource,trustedWebhook} from '../middleware/yookassa-webhook-security.js';
+import {parseWebhook} from '../services/payments/yookassa-webhook.service.js';
+import {attachYooKassaWebhook,webhookPath} from '../routes/payments.routes.js';
+import {createCsrfProtection} from '../middleware/csrf.js';
+import {paymentSyncConfig} from '../config/payment-sync.js';
+const payload=()=>({type:'notification',event:'payment.succeeded',object:{id:randomUUID(),status:'succeeded',metadata:{ignored:true}}});
+test('09.3 notification validates envelope without trusting money or metadata',()=>{
+ const data=payload();assert.deepEqual(parseWebhook(data),{externalId:data.object.id,eventType:data.event});
+ for(const value of [null,[],{}, {...data,event:'refund.succeeded'},{...data,object:{id:'../payments',status:'succeeded'}},{...data,object:{...data.object,status:'pending'}}])assert.throws(()=>parseWebhook(value),{status:400});
+ for(const status of ['canceled','waiting_for_capture'])assert.equal(parseWebhook({...data,event:'payment.'+status,object:{...data.object,status}}).eventType,'payment.'+status);
+});
+test('09.3 source allowlist supports IPv4, mapped IPv6 and native IPv6; spoofed proxy headers rejected',()=>{
+ for(const ip of ['185.71.76.0','185.71.76.31','185.71.77.8','77.75.153.127','77.75.156.11','77.75.156.35','77.75.154.128','2a02:5180::1','::ffff:185.71.76.4'])assert.equal(isYooKassaIp(ip),true,ip);
+ for(const ip of ['185.71.76.32','77.75.153.128','77.75.156.12','2a02:5181::1','127.0.0.1','x','185.71.76.1, 127.0.0.1'])assert.equal(isYooKassaIp(ip),false,ip);
+ const req={socket:{remoteAddress:'203.0.113.1'},headers:{'x-forwarded-for':'185.71.76.1'}};
+ assert.equal(trustedWebhook(req,false),false);assert.equal(trustedWebhook(req,true),false);
+ req.socket.remoteAddress='::ffff:127.0.0.1';assert.equal(notificationSource(req,true),'185.71.76.1');assert.equal(trustedWebhook(req,false),false);
+ req.headers['x-forwarded-for']='185.71.76.1, 203.0.113.1';assert.equal(trustedWebhook(req,true),false);
+});
+test('09.3 HTTP 200 follows durable receiver, failure returns 503; separate CSRF and body limit',async t=>{
+ const app=express();let fail=false,accepted=0;
+ attachYooKassaWebhook(app,{cfg:{...paymentSyncConfig({}),bodyLimit:1024},trustProxy:true,receive:async data=>{parseWebhook(data);if(fail)throw new Error('DB');accepted++;}});
+ app.use('/api',createCsrfProtection({APP_URL:'http://localhost:3000',NODE_ENV:'development',PORT:3000}));
+ app.post('/api/other',(_req,res)=>res.sendStatus(200));
+ app.use((err,_req,res,_next)=>res.sendStatus(err.status??500));
+ const server=app.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port;
+ const post=(body,headers={},path=webhookPath)=>fetch(base+path,{method:'POST',headers:{'content-type':'application/json','x-forwarded-for':'185.71.76.1',...headers},body:typeof body==='string'?body:JSON.stringify(body)});
+ assert.equal((await post(payload())).status,200);assert.equal(accepted,1);
+ fail=true;assert.equal((await post(payload())).status,503);assert.equal(accepted,1);fail=false;
+ assert.equal((await post(payload(),{'x-forwarded-for':'203.0.113.1'})).status,403);
+ assert.equal((await post(payload(),{'content-type':'text/plain'})).status,415);
+ assert.equal((await post('{')).status,400);
+ assert.equal((await post({...payload(),oversized:'x'.repeat(2048)})).status,413);
+ assert.equal((await post(payload(),{},'/api/other')).status,403);
+});

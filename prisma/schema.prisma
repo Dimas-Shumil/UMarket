@@ -1471,6 +1471,8 @@ model Payment {
   items PaymentItem[]
   commands PaymentCommand[]
   events PaymentEvent[]
+  webhooks PaymentWebhookInbox[]
+  syncJob PaymentSyncJob?
   @@unique([orderId, attempt])
   @@unique([provider, shopId, providerPaymentId])
   @@index([status, updatedAt])
@@ -1529,4 +1531,51 @@ model PaymentEvent {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   @@unique([paymentId, version])
   @@unique([paymentId, providerEventId])
+}
+
+model PaymentWebhookInbox {
+  id String @id @db.Uuid
+  provider String
+  shopId String
+  providerPaymentId String
+  eventType String
+  status String @default("PENDING")
+  receivedAt DateTime @default(now()) @db.Timestamptz(3)
+  lastReceivedAt DateTime @default(now()) @db.Timestamptz(3)
+  receivedCount Int @default(1)
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now()) @db.Timestamptz(3)
+  leaseUntil DateTime? @db.Timestamptz(3)
+  leaseToken String? @db.Uuid
+  lastErrorCode String?
+  paymentId String? @db.Uuid
+  payment Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  @@unique([provider, shopId, providerPaymentId, eventType])
+  @@index([shopId, status, nextAttemptAt])
+}
+
+model PaymentSyncJob {
+  paymentId String @id @db.Uuid
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  status String @default("PENDING")
+  attempts Int @default(0)
+  consecutiveFailures Int @default(0)
+  revision Int @default(1)
+  nextAttemptAt DateTime @default(now()) @db.Timestamptz(3)
+  leaseToken String? @db.Uuid
+  leaseUntil DateTime? @db.Timestamptz(3)
+  lastCheckedAt DateTime? @db.Timestamptz(3)
+  lastErrorCode String?
+  manualReviewRequired Boolean @default(false)
+  reviewReason String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([status, nextAttemptAt])
+}
+
+model PaymentSyncSlot {
+  id Int @id
+  blockedUntil DateTime? @db.Timestamptz(3)
+  blockReason String?
+  leaseToken String? @unique @db.Uuid
+  leaseUntil DateTime? @db.Timestamptz(3)
 }

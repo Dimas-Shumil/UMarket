@@ -81,8 +81,11 @@ export function createYooKassaProvider(config,transport) {
     const expected=yookassaRequest(payment,{...config,origin:new URL(payment.providerRequest.confirmation.return_url).origin});
     if(canonicalRequest(expected)!==canonicalRequest(payment.providerRequest))throw new TypeError('Invalid stored YooKassa request');
   }
+  async function read(id,signal){if(!yookassaId(id))throw providerError('INVALID_RESPONSE');const observation=normalizeYooKassaResponse(await transport.get(id,signal));if(observation.providerPaymentId!==id)throw providerError('IDENTITY_CONFLICT');return observation;}
   return paymentProvider({
-    async submit(payment){check(payment);return normalizeYooKassaResponse(await transport.submit(canonicalRequest(payment.providerRequest),payment.idempotencyKey));},
-    async get(payment){check(payment);if(!yookassaId(payment.providerPaymentId))throw providerError('INVALID_RESPONSE'); return normalizeYooKassaResponse(await transport.get(payment.providerPaymentId));}
+    async submit(payment,signal){check(payment);return normalizeYooKassaResponse(await transport.submit(canonicalRequest(payment.providerRequest),payment.idempotencyKey,signal));},
+    async get(payment,signal){check(payment);return read(payment.providerPaymentId,signal);},
+    read,
+    async list(query){const raw=await transport.list(query);if(raw?.type!=='list'||!Array.isArray(raw.items)||raw.items.length>10||raw.next_cursor!=null&&(typeof raw.next_cursor!=='string'||!raw.next_cursor||raw.next_cursor.length>512))throw providerError('INVALID_RESPONSE');return {items:raw.items,nextCursor:raw.next_cursor??null};}
   });
 }

@@ -1,6 +1,7 @@
 import { startReservationExpiry } from './services/reservation.service.js';
 import http from 'node:http';
 import { loadEnv } from './config/env.js';
+import {paymentSyncConfig} from './config/payment-sync.js';
 import { createLogger, safeErrorType } from './lib/logger.js';
 import { createApp } from './app.js';
 import { createCatalog } from './services/catalog.service.js';
@@ -34,6 +35,8 @@ async function shutdown(reason, exitCode = 0) {
 
 async function start() {
   const env = loadEnv();
+  const sync=paymentSyncConfig(process.env);
+  if(sync.enabled||sync.webhook)throw new Error('Синхронизация 09.3 доступна только через изолированную QA-фабрику.');
   logger = createLogger(env);
   const { createDatabase } = await import('./lib/prisma.js');
   if (stopping) return;
