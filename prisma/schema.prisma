@@ -1427,7 +1427,7 @@ model OfflineSaleDocument {
   @@index([assetId])
 }
 
-// 09.1: only the isolated fake provider is supported by this migration.
+// Stage 09.2: an external ID is bound only after verified provider evidence.
 enum PaymentStatus {
   CREATED
   SUBMITTING
@@ -1443,9 +1443,12 @@ model Payment {
   attempt Int
   provider String
   shopId String
-  providerPaymentId String
+  providerPaymentId String?
   idempotencyKey String @unique @db.Uuid
-  scenario String
+  scenario String?
+  providerTest Boolean?
+  providerRequest Json?
+  confirmationUrl String?
   method OrderPaymentMethod
   currency String @default("RUB") @db.Char(3)
   itemsKopecks BigInt
@@ -1515,6 +1518,13 @@ model PaymentEvent {
   observedStatus PaymentStatus?
   observedAmountKopecks BigInt?
   observedCurrency String?
+  observedLocalPaymentId String?
+  observedOrderId String?
+  observedProviderStatus String?
+  observedTest Boolean?
+  observedPaid Boolean?
+  observedMethod String?
+  confirmationUrlHash String?
   reason String
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   @@unique([paymentId, version])

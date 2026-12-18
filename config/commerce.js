@@ -1,4 +1,4 @@
-// Stage 09.1: no provider credentials or real-payment mode exists.
+// Stage 09.2: YooKassa is an internal QA adapter, not an enabled runtime payment mode.
 const local = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 const fail = field => { throw new Error(`Некорректная торговая конфигурация: ${field}`); };
 const flag = (value, fallback, field) => {

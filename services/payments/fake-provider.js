@@ -1,4 +1,5 @@
 import { requireFakePayment, fakeScenarios, fakeIdentity } from '../../config/payment.js';
+import { paymentProvider } from './provider.js';
 import { MAX_KOPECKS } from '../order-logistics-policy.js';
 // Provider contract: submit(snapshot), get(snapshot) -> normalized evidence.
 // This adapter is deliberately deterministic, stateless and has no network access.
@@ -12,5 +13,5 @@ export function createFakeProvider(env = process.env) {
     const amount=payment.scenario==='amount_mismatch'?(payment.amountKopecks===MAX_KOPECKS?payment.amountKopecks-1n:payment.amountKopecks+1n):payment.amountKopecks;
     return Object.freeze({eventId:`${payment.id}:${status}`,providerPaymentId:payment.providerPaymentId,shopId:payment.shopId,status,currency:payment.currency,amountKopecks:amount});
   }
-  return Object.freeze({submit:async p=>respond(p,false),get:async p=>respond(p,true)});
+  return paymentProvider({submit:async p=>respond(p,false),get:async p=>respond(p,true)});
 }
