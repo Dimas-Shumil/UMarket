@@ -8,7 +8,7 @@ import { destinationFor,shipmentGroups,holdDeadline,recipientSnapshot,priceVersi
 export const logisticsInclude={transfers:{orderBy:[{createdAt:'asc'},{id:'asc'}]},quotes:{orderBy:{version:'desc'},take:1,include:{consent:true,shipments:{include:{items:true}}}}};
 const ok=()=>({status:200,result:{ok:true}});
 export async function lockLogisticsOrder(tx,id){const lines=await tx.orderItem.findMany({where:{orderId:id},select:{itemId:true},orderBy:{itemId:'asc'}});for(const l of lines)await lockItem(tx,l.itemId);await tx.$queryRaw`SELECT id FROM "Order" WHERE id=${id}::uuid FOR UPDATE`;}
-export const loadLogisticsOrder=(tx,id)=>tx.order.findUniqueOrThrow({where:{id},include:{addressRevisions:{orderBy:{version:'desc'},take:1},logistics:{include:logisticsInclude},issues:true,items:{orderBy:{itemId:'asc'},include:{item:{include:{branch:true,transfers:{where:openTransfer}}},reservation:true,adjustments:{orderBy:{orderVersion:'desc'},take:1}}}}});
+export const loadLogisticsOrder=(tx,id)=>tx.order.findUniqueOrThrow({where:{id},include:{addressRevisions:{orderBy:{version:'desc'},take:1},logistics:{include:logisticsInclude},issues:true,items:{orderBy:{itemId:'asc'},include:{item:{include:{branch:true,product:{select:{status:true,isDemo:true,slug:true}},transfers:{where:openTransfer}}},reservation:true,adjustments:{orderBy:{orderVersion:'desc'},take:1}}}}});
 const validHold=l=>l.reservation.status==='ACTIVE'&&l.reservation.phase==='CONFIRMED'&&l.reservation.origin==='ORDER'&&canReleaseReservation(l.reservation.paymentState)&&l.item.branchId===l.reservation.branchId;
 export async function bumpLogisticsOrder(tx,row,actorId,requestId,action,changes={}){
  const updated=await tx.order.update({where:{id:row.id},data:{version:{increment:1}}});

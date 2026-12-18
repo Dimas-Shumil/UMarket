@@ -56,7 +56,8 @@ test('07.1: populated migration, competing connections, receipts, payment guard 
   for (const name of dirs.filter(n => n >= migration)) {
     await sql.query(await readFile(new URL(name + '/migration.sql', migrations), 'utf8'));
   }
-  assert.deepEqual((await sql.query('SELECT * FROM "Item" ORDER BY sku')).rows, before);
+  assert.deepEqual((await sql.query('SELECT * FROM "Item" ORDER BY sku')).rows,
+    before.map(item => ({ ...item, isDemo: false })));
   const adapter = new PrismaPg(createDatabaseConfig(env, schema), { schema });
   db = new PrismaClient({ adapter });
   // Check real pooled session timezone, including the independent transaction path.

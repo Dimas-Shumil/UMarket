@@ -1,3 +1,4 @@
+import { demoStock } from './commerce.service.js';
 import { freezeSaleHistory,saleHistory } from './account-history.service.js';
 import { transferSelection } from './transfer-policy.js';
 import { inventoryTransaction } from './admin-staff.service.js';
@@ -13,7 +14,7 @@ export async function sellInTransaction(tx, actor, input, requestId, security, f
   const fingerprint = {action:'SALE', ...normalized, ...(confirmationCode && {proof:security.digest('sale-proof-v1',confirmationCode)})};
   return operation(tx, actor, operationId, fingerprint, async()=>{
     const item=await tx.item.findUniqueOrThrow({where:{id:input.itemId},include:{branch:true,product:true,stones:true,transfers:transferSelection,reservations:{where:{status:'ACTIVE'}}}});
-    if(item.transfers.length||item.status!=='AT_BRANCH'||!item.branch?.active||item.product.status==='ARCHIVED'||item.priceKopecks===null||item.priceKopecks<=0n||item.currency!=='RUB') return denied('Экземпляр недоступен для продажи.');
+    if(demoStock(item)||item.transfers.length||item.status!=='AT_BRANCH'||!item.branch?.active||item.product.status==='ARCHIVED'||item.priceKopecks===null||item.priceKopecks<=0n||item.currency!=='RUB') return denied('Экземпляр недоступен для продажи.');
     const reservation=item.reservations[0];
     if(reservation?.origin==='FITTING'&&(!fittingId||!await tx.fittingRequest.findFirst({where:{id:fittingId,reservationId:reservation.id,status:'IN_PROGRESS'}})))return denied('Резерв управляется примеркой.');
     if(reservation?.origin==='ORDER')return denied('Резерв управляется заказом.');

@@ -1,3 +1,4 @@
+import { demoStock } from './commerce.service.js';
 import { randomUUID } from 'node:crypto';
 import { equal } from '../config/auth.js';
 import { inventoryTransaction } from './admin-staff.service.js';
@@ -69,7 +70,7 @@ export async function adminOrderOperation(db,session,id,action,input,requestId,s
  if(row.blockedUntil&&row.blockedUntil>time)return finish(denied('Код временно заблокирован.'));
  if(!equal(input.confirmationCode,pickupCode(security,id))){const attempts=row.blockedUntil?1:row.failedAttempts+1;const updated=await update(tx,row,{failedAttempts:Math.min(5,attempts),blockedUntil:attempts>=5?new Date(+time+15*60000):null});await audit(tx,updated,actor,'PICKUP_CODE_REJECTED',requestId,{attempts:updated.failedAttempts});return finish(denied('Код не подтверждён.')) ;}
  const saleSettings=await lockedSettings(tx,'sales'),prepared=[];
- for(const l of row.items){const item=l.item,p=l.adjustments[0],base=saleBase(item.priceKopecks,l.unitPriceKopecks);if(item.priceKopecks<=0n||item.currency!=='RUB'||(p?(p.catalogPriceKopecks!==item.priceKopecks||p.baseKopecks!==base):base!==l.unitPriceKopecks))return finish(denied('Каталожная цена изменилась. Согласуйте новый расчёт.'));
+ for(const l of row.items){const item=l.item;if(demoStock(item))return finish(denied('Демонстрационное изделие нельзя продать.'));const p=l.adjustments[0],base=saleBase(item.priceKopecks,l.unitPriceKopecks);if(item.priceKopecks<=0n||item.currency!=='RUB'||(p?(p.catalogPriceKopecks!==item.priceKopecks||p.baseKopecks!==base):base!==l.unitPriceKopecks))return finish(denied('Каталожная цена изменилась. Согласуйте новый расчёт.'));
  const total=currentPrice(l),discount=base-total;if(discount<0n||total<=0n)return finish(denied('Некорректная цена.'));prepared.push({l,item,base,total,discount,p});}
  const total=prepared.reduce((n,l)=>n+l.total,0n);if(total.toString()!==input.expectedTotalKopecks||input.paymentMethod!==(row.paymentMethod==='CASH'?'CASH':'CARD')||!input.paymentReceived)return finish(denied('Проверьте фактическую оплату и согласованную сумму.'));
  // Check all lines before any write. Every per-item sale has its own existing receipt.

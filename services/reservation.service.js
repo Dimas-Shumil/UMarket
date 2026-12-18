@@ -1,3 +1,4 @@
+import { demoStock } from './commerce.service.js';
 import { openTransfer, auditTransfer } from './transfer-policy.js';
 import { randomUUID } from 'node:crypto';
 import { equal } from '../config/auth.js';
@@ -69,8 +70,8 @@ export async function reserveInTransaction(tx, actor, { itemId, purpose, operati
   const outcome = await operation(tx, actor, operationId, { action: 'CREATE', itemId, purpose,
     identity: identityDigest(security, {customerName,customerPhone}) }, async () => {
     const available = await tx.item.findFirst({ where: { id: itemId, ...publicStock,
-      priceKopecks: { gt: 0 }, product: publishedProduct }, select: { ...itemSelect, product: { select: productSelect } } });
-    if (!available || !project(available.product, available)) return denied('Экземпляр недоступен для резервирования.');
+      priceKopecks: { gt: 0 }, product: publishedProduct }, select: { ...itemSelect, isDemo:true, product: { select: {...productSelect,isDemo:true} } } });
+    if (!available || demoStock(available) || !project(available.product, available)) return denied('Экземпляр недоступен для резервирования.');
     const settings = await lockedSettings(tx, 'reservations');
     const createdAt = await now(tx);
     const hours = settings[{PURCHASE:'purchaseHours',FITTING:'fittingHours',PICKUP:'pickupHours'}[purpose]];

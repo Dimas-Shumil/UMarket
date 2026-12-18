@@ -19,8 +19,7 @@ export function attachOrders(api,db,security,env){
   const id=req=>{const parsed=uuid.safeParse(req.params.orderId);if(!parsed.success)reject(404);return parsed.data;};
   const secret=req=>guestCookie(req,id(req),production);
   api.post('/orders',orderLimit(50),orderResponse(async(req,res)=>{
-    if(production)reject(503);
-    const {row,replay}=await createOrder(db,req.session,parseOrder(orderInput,req.body),security,req.id);
+    const {row,replay}=await createOrder(db,req.session,parseOrder(orderInput,req.body),security,req.id,env);
     issueGuestCookie(res,row,security,production);res.status(replay?200:201).json(orderDto(row,security));
   }));
   api.get('/orders/operations/:operationId',orderLimit(50),orderResponse(async(req,res)=>{

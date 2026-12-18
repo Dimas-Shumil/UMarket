@@ -1,3 +1,4 @@
+import { requireCommerce, demoStock } from './commerce.service.js';
 import { publicStock, publishedProduct, project, publicImagePath } from './catalog.service.js';
 import { lockedSession, owner } from './shopping.service.js';
 import { reject, consentCode } from './auth.service.js';
@@ -26,7 +27,7 @@ export async function loadCheckout(tx,identity,input,{lock=false}={}){
   const rows=[];
   for(const line of lines){
     const item=await tx.item.findFirst({where:{id:line.itemId,...publicStock,priceKopecks:{gt:0},product:publishedProduct},include:{branch:{include:{hours:true}},stones:{orderBy:{id:'asc'}},media,product:{include:{category:true,collections:{where:{collection:{status:'PUBLISHED'}},include:{collection:true}},media}}}});
-    if(!item||!project(item.product,item))orderConflict('Изделие больше недоступно.',{lineId:line.id});
+    if(!item||demoStock(item)||!project(item.product,item))orderConflict('Изделие больше недоступно.',{lineId:line.id});
     const snapshot=jsonSafe({name:item.product.name,categorySlug:item.product.category.slug,category:item.product.category.name,description:item.product.description,manufacturer:item.product.manufacturer,sku:item.sku,uin:item.uin,manufacturerSku:item.manufacturerSku,metal:item.metal,color:item.color,fineness:item.fineness,weightGrams:item.weightGrams,sizeValue:item.sizeValue,sizeUnit:item.sizeUnit,condition:item.condition,conditionDescription:item.conditionDescription,defects:item.defects,completeness:item.completeness,stones:item.stones.map(({id,itemId,...s})=>s),branchName:item.branch.name,branchAddress:item.branch.address,productId:item.productId,itemId:item.id});
     const assets=[...new Map([...item.media,...(item.condition==='NEW'?item.product.media:[])].filter(m=>publicImagePath(m.asset)).map(m=>[m.asset.id,m.asset])).values()];
     snapshot.photoRefs=assets.map(a=>({assetId:a.id,checksum:a.checksum}));
@@ -45,7 +46,7 @@ export function quoteClaims(security,identity,input,data){
   return {owner:ownerKey(security,identity),fulfillmentMethod:input.fulfillmentMethod,deliveryMode:input.deliveryMode??null,pickupBranch:input.pickupBranch??null,pickupId:data.pickup?.id??null,pickupVersion:data.pickup?.version??null,settingsVersion:data.settings.version,consentVersionId:data.version.id,
     lines:data.rows.map(({line,item,snapshot,assets})=>({id:line.id,itemId:item.id,version:item.version,price:item.priceKopecks.toString(),branchId:item.branchId,branchVersion:item.branch.version,productVersion:item.product.version,details:security.digest('order-item-snapshot-v1',JSON.stringify([snapshot,assets.map(a=>[a.id,a.checksum])]))})),total:data.total.toString()};
 }
-export async function checkoutQuote(db,session,input,security){return db.$transaction(async tx=>{
+export async function checkoutQuote(db,session,input,security,env=process.env){requireCommerce('orders',env);return db.$transaction(async tx=>{
   // Use same order of locks as creation; the calculation never creates a hold.
   await catalogLock(tx);const identity=await buyerOwner(tx,session),data=await loadCheckout(tx,identity,input);
   const claims=quoteClaims(security,identity,input,data);

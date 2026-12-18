@@ -1,3 +1,4 @@
+import { requireCommerce } from './commerce.service.js';
 import { orderOwnerWhere } from './account-policy.js';
 import { freezeDocuments,documentRefs,consumerSnapshot } from './account-history.service.js';
 import { randomUUID } from 'node:crypto';
@@ -21,12 +22,13 @@ const lockOperation=(tx,id)=>tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xa
 export const load=(tx,id)=>tx.order.findUnique({where:{id},include:buyerOrderInclude});
 export function orderDto(row,security){return jsonSafe({logistics:logisticsView(row),claimableGuest:!!row.guestSessionId&&!row.accountLink,paymentState:row.status==='COMPLETED'&&['CASH','CARD_PICKUP'].includes(row.paymentMethod)?'PAID_ON_PICKUP':row.status==='CANCELLED'?'CANCELLED':'NOT_CONFIRMED',transfers:(row.logistics?.transfers??[]).map(t=>({id:t.id,status:t.status,expectedArrivalAt:t.expectedArrivalAt})),shipments:(row.logistics?.quotes?.[0]?.shipments??[]).filter(s=>quoteIsCurrent(row,row.logistics.quotes[0],new Date())||['SHIPPED','DELIVERED'].includes(s.status)).map(s=>({id:s.id,status:s.status,trackingNumber:s.trackingNumber,carrierName:s.carrierName,shippingMethod:s.shippingMethod,expectedDeliveryFrom:s.expectedDeliveryFrom,expectedDeliveryTo:s.expectedDeliveryTo,items:s.items.map(i=>i.orderItemId)})),id:row.id,number:row.number,status:row.status,fulfillmentMethod:row.fulfillmentMethod,requestedDeliveryMode:row.requestedDeliveryMode,deliveryAddress:row.addressRevisions?.[0]?.address??row.deliveryAddress,paymentMethod:row.paymentMethod,pickupBranch:row.pickupBranch,itemsTotalKopecks:row.agreedItemsKopecks??row.itemsTotalKopecks,originalItemsKopecks:row.itemsTotalKopecks,reserveUntil:row.reserveUntil,canCancel:!row.logistics?.cancellationRequestedAt&&!['CANCELLED','COMPLETED'].includes(row.status)&&row.items.every(l=>canReleaseReservation(l.reservation?.paymentState)),pickupCode:security&&row.status==='READY_FOR_PICKUP'?pickupCode(security,row.id):undefined,deliveryKopecks:row.deliveryKopecks,totalKopecks:row.fulfillmentMethod==='PICKUP'?(row.agreedItemsKopecks??row.totalKopecks):row.totalKopecks,currency:row.currency,confirmationDueAt:row.confirmationDueAt,createdAt:row.createdAt,cancelledAt:row.cancelledAt,cancelReason:row.cancelReason,version:row.version,items:row.items.map(l=>({id:l.id,priceKopecks:l.adjustments?.[0]?.newPriceKopecks??l.unitPriceKopecks,snapshot:consumerSnapshot(l.snapshot),photos:l.media.map(m=>({url:`/api/orders/${row.id}/media/${m.assetId}/thumb.webp`,assetId:m.assetId})).filter(m=>m.url)}))});}
 async function audit(tx,row,action,requestId){await tx.auditEvent.create({data:{objectType:'Order',objectId:row.id,action,requestId,changes:{status:row.status,version:row.version,reason:row.cancelReason??null}}});}
-export async function createOrder(db,session,input,security,requestId){return transaction(db,async tx=>{
+export async function createOrder(db,session,input,security,requestId,env=process.env){return transaction(db,async tx=>{
   await catalogLock(tx);const identity=await buyerOwner(tx,session),key=ownerKey(security,identity);
   const {operationId,...payload}=input, hash=fingerprint(security,'CREATE',payload);
   await lockOperation(tx,operationId);
   const prior=await tx.orderOperation.findUnique({where:{id:operationId}});
   if(prior){if(prior.ownerKey!==key||prior.action!=='CREATE'||!equal(prior.fingerprint,hash))orderConflict('Идентификатор операции уже использован.');const row=await load(tx,prior.orderId);await checkOrderAccess(tx,row,session,null,security);return {row,replay:true};}
+  requireCommerce('orders',env);
   const time=await now(tx);
   if(await tx.order.count({where:{...(identity.customerId?orderOwnerWhere(identity.customerId):identity),status:{notIn:['CANCELLED','COMPLETED']}}})>=MAX_PENDING)reject(429);
   if(await tx.orderOperation.count({where:{ownerKey:key,action:'CREATE',createdAt:{gt:new Date(+time-15*60_000)}}})>=5)reject(429);

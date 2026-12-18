@@ -13,7 +13,6 @@ export function attachCheckout(api,db,security,env){
   const schema=z.strictObject(fulfillment).refine(validFulfillment);
   const byOwner=rateLimit({windowMs:15*60_000,limit:30,keyGenerator:req=>security.digest('checkout-rate-v1',req.session?.userId||req.session?.id||'missing'),standardHeaders:'draft-8',legacyHeaders:false});
   api.post('/checkout/quote',orderLimit(60),byOwner,orderResponse(async(req,res)=>{
-    if(env.NODE_ENV==='production')reject(503); // 08.2–09 must be accepted before opening orders publicly
-    res.json(await checkoutQuote(db,req.session,parseOrder(schema,req.body),security));
+    res.json(await checkoutQuote(db,req.session,parseOrder(schema,req.body),security,env));
   }));
 }

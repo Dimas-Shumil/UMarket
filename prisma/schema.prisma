@@ -371,6 +371,7 @@ model Collection {
 }
 
 model Product {
+  isDemo Boolean @default(false)
   orderItems OrderItem[]
   version     Int               @default(1)
   createdAt   DateTime          @default(now()) @db.Timestamptz(3)
@@ -403,6 +404,7 @@ model ProductCollection {
 }
 
 model Item {
+  isDemo Boolean @default(false)
   fittings FittingRequest[]
   consultations ConsultationRequest[]
   orderItems OrderItem[]
@@ -906,6 +908,7 @@ enum OrderCancelReason {
   EMPLOYEE_CANCELLED
 }
 model Order {
+  payments Payment[]
   originalClaimEmail String?
   accountLink OrderAccountLink?
   claimChallenges OrderClaimChallenge[]
@@ -960,6 +963,7 @@ model Order {
   @@index([pickupBranchId, status])
 }
 model OrderItem {
+  paymentItems PaymentItem[]
   historyDocuments OrderItemDocument[]
   transfers Transfer[]
   shipmentItems ShipmentItem[]
@@ -1061,6 +1065,7 @@ enum LogisticsMode {
   CONSOLIDATED_SHIPPING
 }
 model OrderLogistics {
+  payments Payment[]
   id String @id @default(uuid()) @db.Uuid
   orderId String @unique @db.Uuid
   order Order @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
@@ -1094,6 +1099,7 @@ model OrderHoldRevision {
   @@unique([orderId, orderVersion])
 }
 model DeliveryQuote {
+  payments Payment[]
   id String @id @default(uuid()) @db.Uuid
   logisticsId String @db.Uuid
   logistics OrderLogistics @relation(fields: [logisticsId], references: [id], onDelete: Restrict, onUpdate: Cascade)
@@ -1419,4 +1425,98 @@ model OfflineSaleDocument {
   @@unique([saleId, assetId])
   @@index([saleId])
   @@index([assetId])
+}
+
+// 09.1: only the isolated fake provider is supported by this migration.
+enum PaymentStatus {
+  CREATED
+  SUBMITTING
+  PENDING
+  UNKNOWN
+  SUCCEEDED
+  CANCELLED
+}
+model Payment {
+  id String @id @default(uuid()) @db.Uuid
+  orderId String @db.Uuid
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  attempt Int
+  provider String
+  shopId String
+  providerPaymentId String
+  idempotencyKey String @unique @db.Uuid
+  scenario String
+  method OrderPaymentMethod
+  currency String @default("RUB") @db.Char(3)
+  itemsKopecks BigInt
+  deliveryKopecks BigInt
+  amountKopecks BigInt
+  orderVersion Int
+  priceVersion Int
+  addressVersion Int
+  planVersion Int
+  logisticsId String @db.Uuid
+  logistics OrderLogistics @relation(fields: [logisticsId], references: [id], onDelete: Restrict)
+  deliveryQuoteId String? @db.Uuid
+  deliveryQuote DeliveryQuote? @relation(fields: [deliveryQuoteId], references: [id], onDelete: Restrict)
+  recipientSnapshot Json
+  reserveUntil DateTime @db.Timestamptz(3)
+  status PaymentStatus @default(CREATED)
+  version Int @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  items PaymentItem[]
+  commands PaymentCommand[]
+  events PaymentEvent[]
+  @@unique([orderId, attempt])
+  @@unique([provider, shopId, providerPaymentId])
+  @@index([status, updatedAt])
+}
+model PaymentItem {
+  id String @id @default(uuid()) @db.Uuid
+  paymentId String @db.Uuid
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  orderItemId String @db.Uuid
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  itemId String @db.Uuid
+  reservationId String @db.Uuid
+  branchId String @db.Uuid
+  itemVersion Int
+  catalogKopecks BigInt
+  amountKopecks BigInt
+  snapshot Json
+  @@unique([paymentId, orderItemId])
+}
+model PaymentCommand {
+  id String @id @db.Uuid
+  paymentId String @db.Uuid
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  action String
+  fingerprint String
+  resultVersion Int
+  resultStatus PaymentStatus
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  event PaymentEvent?
+  @@index([paymentId])
+}
+model PaymentEvent {
+  id String @id @default(uuid()) @db.Uuid
+  paymentId String @db.Uuid
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  commandId String @unique @db.Uuid
+  command PaymentCommand @relation(fields: [commandId], references: [id], onDelete: Restrict)
+  version Int
+  previousStatus PaymentStatus?
+  status PaymentStatus
+  source String
+  providerEventId String?
+  observedProviderId String?
+  observedShopId String?
+  observedStatus PaymentStatus?
+  observedAmountKopecks BigInt?
+  observedCurrency String?
+  reason String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([paymentId, version])
+  @@unique([paymentId, providerEventId])
 }

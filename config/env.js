@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import { z } from 'zod';
+import { commercePolicy } from './commerce.js';
 
 // Only the explicitly selected test database may be used in test mode.
 dotenv.config({ quiet: true });
@@ -61,7 +62,7 @@ export function parseEnv(input) {
   if (cfg.NODE_ENV === 'production' && new URL(cfg.APP_URL).protocol !== 'https:') {
     throw new Error('APP_URL: в production требуется HTTPS.');
   }
-  return Object.freeze(cfg);
+  return Object.freeze({ ...cfg, ...commercePolicy({ ...input, ...cfg }) });
 }
 
 export function loadEnv() { return parseEnv(process.env); }
