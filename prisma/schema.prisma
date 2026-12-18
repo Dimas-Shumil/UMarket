@@ -1472,6 +1472,7 @@ model Payment {
   commands PaymentCommand[]
   events PaymentEvent[]
   webhooks PaymentWebhookInbox[]
+  fiscalOperations FiscalOperation[]
   syncJob PaymentSyncJob?
   @@unique([orderId, attempt])
   @@unique([provider, shopId, providerPaymentId])
@@ -1490,6 +1491,7 @@ model PaymentItem {
   catalogKopecks BigInt
   amountKopecks BigInt
   snapshot Json
+  fiscalItems FiscalItem[]
   @@unique([paymentId, orderItemId])
 }
 model PaymentCommand {
@@ -1530,6 +1532,7 @@ model PaymentEvent {
   reason String
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   @@unique([paymentId, version])
+  fiscalOperations FiscalOperation[]
   @@unique([paymentId, providerEventId])
 }
 
@@ -1576,6 +1579,82 @@ model PaymentSyncSlot {
   id Int @id
   blockedUntil DateTime? @db.Timestamptz(3)
   blockReason String?
+  leaseToken String? @unique @db.Uuid
+  leaseUntil DateTime? @db.Timestamptz(3)
+}
+
+// 09.4A: mock-only fiscal history, independent of the payment state.
+model FiscalOperation {
+  id String @id @db.Uuid
+  paymentId String @db.Uuid
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  sourceEventId String @db.Uuid
+  sourceEvent PaymentEvent @relation(fields: [sourceEventId], references: [id], onDelete: Restrict)
+  purpose String
+  scope String
+  provider String
+  test Boolean
+  configVersion Int
+  scenario String
+  currency String @db.Char(3)
+  amountKopecks BigInt
+  request Json
+  fingerprint String
+  status String @default("CREATED")
+  version Int @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  items FiscalItem[]
+  commands FiscalCommand[]
+  events FiscalEvent[]
+  job FiscalSyncJob?
+  @@unique([paymentId, purpose, scope])
+}
+model FiscalItem {
+  id String @id @db.Uuid
+  operationId String @db.Uuid
+  operation FiscalOperation @relation(fields: [operationId], references: [id], onDelete: Restrict)
+  paymentItemId String? @db.Uuid
+  paymentItem PaymentItem? @relation(fields: [paymentItemId], references: [id], onDelete: Restrict)
+  lineKey String
+  kind String
+  amountKopecks BigInt
+  snapshot Json
+  @@unique([operationId, lineKey])
+}
+model FiscalCommand {
+  id String @id @db.Uuid
+  operationId String @db.Uuid
+  operation FiscalOperation @relation(fields: [operationId], references: [id], onDelete: Restrict)
+  action String
+  fingerprint String
+  result Json?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([operationId, action])
+}
+model FiscalEvent {
+  id String @id @db.Uuid
+  operationId String @db.Uuid
+  operation FiscalOperation @relation(fields: [operationId], references: [id], onDelete: Restrict)
+  version Int
+  previousStatus String?
+  status String
+  reason String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([operationId, version])
+}
+model FiscalSyncJob {
+  operationId String @id @db.Uuid
+  operation FiscalOperation @relation(fields: [operationId], references: [id], onDelete: Restrict)
+  status String @default("PENDING")
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now()) @db.Timestamptz(3)
+  leaseToken String? @db.Uuid
+  leaseUntil DateTime? @db.Timestamptz(3)
+  lastErrorCode String?
+  @@index([status, nextAttemptAt])
+}
+model FiscalSyncSlot {
+  id Int @id
   leaseToken String? @unique @db.Uuid
   leaseUntil DateTime? @db.Timestamptz(3)
 }

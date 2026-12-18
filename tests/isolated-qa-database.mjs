@@ -7,7 +7,7 @@ import {PrismaClient} from '../generated/prisma/client.ts';
 import {loadEnv} from '../config/env.js';
 import {createDatabaseConfig} from '../config/database.js';
 // No mutation before confirming the exact local integration database.
-export async function isolatedQaDatabase(t){
+export async function isolatedQaDatabase(t,{beforeMigration}={}){
  assert.equal(process.env.NODE_ENV,'test');assert.equal(process.env.JM_TEST_DB,'1');
  const env=loadEnv(),url=new URL(env.DATABASE_URL);
  if(url.pathname!=='/jewelry_market_test'||!['127.0.0.1','localhost','[::1]'].includes(url.hostname))throw new Error('QA DB: local jewelry_market_test required');
@@ -18,7 +18,7 @@ export async function isolatedQaDatabase(t){
  assert.equal(identity.database,'jewelry_market_test');assert.ok(['127.0.0.1','::1'].includes(identity.address));
  await sql.query('CREATE SCHEMA '+schema);created=true;await sql.query('SET search_path TO '+schema);
  const dir=new URL('../prisma/migrations/',import.meta.url);
- for(const n of (await readdir(dir,{withFileTypes:true})).filter(e=>e.isDirectory()).map(e=>e.name).sort())await sql.query(await readFile(new URL(n+'/migration.sql',dir),'utf8'));
+ for(const n of (await readdir(dir,{withFileTypes:true})).filter(e=>e.isDirectory()).map(e=>e.name).sort()){if(n===beforeMigration)break;await sql.query(await readFile(new URL(n+'/migration.sql',dir),'utf8'));}
  const connect=()=>{const db=new PrismaClient({adapter:new PrismaPg(createDatabaseConfig(env,schema),{schema})});clients.push(db);return db;};
  return {sql,env,db:connect(),db2:connect()};
 }

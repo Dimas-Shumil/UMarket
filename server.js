@@ -1,6 +1,7 @@
 import { startReservationExpiry } from './services/reservation.service.js';
 import http from 'node:http';
 import { loadEnv } from './config/env.js';
+import {assertFiscalRuntimeDisabled} from './config/fiscalization.js';
 import {paymentSyncConfig} from './config/payment-sync.js';
 import { createLogger, safeErrorType } from './lib/logger.js';
 import { createApp } from './app.js';
@@ -35,6 +36,7 @@ async function shutdown(reason, exitCode = 0) {
 
 async function start() {
   const env = loadEnv();
+  assertFiscalRuntimeDisabled(process.env);
   const sync=paymentSyncConfig(process.env);
   if(sync.enabled||sync.webhook)throw new Error('Синхронизация 09.3 доступна только через изолированную QA-фабрику.');
   logger = createLogger(env);
