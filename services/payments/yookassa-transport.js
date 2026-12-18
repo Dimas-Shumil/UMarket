@@ -1,4 +1,5 @@
-const API = 'https://api.yookassa.ru/v3/payments';
+const PAYMENT_API = 'https://api.yookassa.ru/v3/payments';
+const REFUND_API = 'https://api.yookassa.ru/v3/refunds';
 const MAX_RESPONSE_BYTES = 128 * 1024;
 export const yookassaId = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
 export const providerError = code => Object.assign(new Error('Ошибка обращения к платёжному провайдеру.'), { providerCode:code });
@@ -28,7 +29,7 @@ async function boundedJson(response) {
 
 // No real transport is selected by the application in 09.2. An explicit fetch
 // implementation is mandatory, including for all automated tests.
-export function createYooKassaTransport(config, fetchImpl) {
+function transport(config, fetchImpl, API) {
   if(typeof fetchImpl!=='function')throw new TypeError('Explicit YooKassa transport required');
   const auth='Basic '+Buffer.from(config.shopId+':'+config.secretKey,'utf8').toString('base64');
   async function request(method,path,body,key,externalSignal) {
@@ -59,6 +60,10 @@ export function createYooKassaTransport(config, fetchImpl) {
   return Object.freeze({
     submit:(body,key,signal)=>request('POST','',body,key,signal),
     get:(id,signal)=>{if(!yookassaId(id))throw providerError('INVALID_RESPONSE');return request('GET','/'+id,undefined,undefined,signal);},
+    ...(API===REFUND_API?{listRefunds:(paymentId,cursor,signal)=>{
+      if(!yookassaId(paymentId)||cursor!=null&&(typeof cursor!=='string'||!cursor||cursor.length>512))throw providerError('INVALID_RESPONSE');
+      const query=new URLSearchParams({payment_id:paymentId,limit:'10'});if(cursor)query.set('cursor',cursor);return request('GET','?'+query,undefined,undefined,signal);
+    }}:{}),
     list:({from,to,cursor,signal})=>{
       if(!Number.isFinite(+from)||!Number.isFinite(+to)||+from>+to||cursor!=null&&(typeof cursor!=='string'||cursor.length>512))throw providerError('INVALID_RESPONSE');
       const query=new URLSearchParams({'created_at.gte':from.toISOString(),'created_at.lte':to.toISOString(),limit:'10'});
@@ -66,3 +71,9 @@ export function createYooKassaTransport(config, fetchImpl) {
     }
   });
 }
+
+export const createYooKassaTransport=(config,fetchImpl)=>transport(config,fetchImpl,PAYMENT_API);
+export const createYooKassaRefundTransport=(config,fetchImpl)=>{
+ if(config.test!==true||config.secretKey!=='mock-yookassa-09.6'||typeof fetchImpl!=='function'||fetchImpl===globalThis.fetch)throw new Error('Explicit mock refund transport required');
+ return transport(config,fetchImpl,REFUND_API);
+};

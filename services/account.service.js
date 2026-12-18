@@ -1,3 +1,4 @@
+import {refundReadSelect,refundSummary} from './refunds/refund-policy.js';
 import {paidPickupDays} from './fulfillment/fulfillment-policy.js';
 import {reject} from './auth.service.js';
 import {buyerOrderInclude,orderDto} from './order.service.js';
@@ -22,7 +23,12 @@ export function purchasePhotos(row){
 export function purchaseDocuments(row){return [...new Map([...(row.reservation?.orderItem?.historyDocuments??[]),...row.historyDocuments].filter(validLink).map(x=>[x.assetId,x])).values()];}
 export function purchaseDto(row){const line=row.reservation?.orderItem,fit=row.reservation?.fittingRequest;return jsonSafe({id:row.id,soldAt:row.soldAt,priceKopecks:row.priceKopecks,currency:row.currency,branch:row.branch,snapshot:consumerSnapshot({...line?.snapshot,...fit?.snapshot,...row.snapshot}),source:line?{type:'ORDER',id:line.order.id,number:line.order.number}:fit?{type:'FITTING',id:fit.id,number:fit.number}:{type:'OFFLINE'},photos:purchasePhotos(row).map(x=>({assetId:x.assetId,source:x.source,url:`/api/account/collection/${row.id}/media/${x.assetId}/thumb.webp`,fullUrl:`/api/account/collection/${row.id}/media/${x.assetId}/full.webp`})),documents:purchaseDocuments(row).map(docDto)});}
 const consultationSelect={id:true,number:true,topic:true,createdAt:true,updatedAt:true,status:true,preferredContactMethod:true,preferredBranch:{select:{name:true}},assignedBranch:{select:{name:true}}};
-export async function accountOrder(db,customerId,id,security){const row=await db.order.findFirst({where:{id,...orderOwnerWhere(customerId)},include:buyerOrderInclude});if(!row)reject(404);return orderDto(row,security,await paidPickupDays(db));}
+export async function accountOrder(db,customerId,id,security){const row=await db.order.findFirst({where:{id,...orderOwnerWhere(customerId)},include:buyerOrderInclude});if(!row)reject(404);const dto=orderDto(row,security,await paidPickupDays(db));
+ if(dto.paymentState==='PAID_ONLINE'){
+  const payment=await db.payment.findFirst({where:{orderId:id,status:'SUCCEEDED'},include:{refunds:refundReadSelect}});
+  if(payment){const summary=refundSummary(payment);dto.refunds={returnedKopecks:summary.returnedKopecks,pendingKopecks:summary.pendingKopecks,history:summary.history.map(({amountKopecks,status,createdAt})=>({amountKopecks,status,createdAt}))};if(dto.fulfillmentMethod==='PICKUP'&&payment.refunds.some(r=>r.events[0]?.status!=='CANCELLED'))delete dto.pickupCode;}
+ }
+ return dto;}
 export async function accountFitting(db,customerId,id,security){const row=await db.fittingRequest.findFirst({where:{id,customerId},include:fittingInclude});if(!row)reject(404);return fittingDto(row,security);}
 export async function accountConsultation(db,customerId,id){const row=await db.consultationRequest.findFirst({where:{id,customerId},select:consultationSelect});if(!row)reject(404);return row;}
 export async function accountPurchase(db,customerId,id){const row=await db.offlineSale.findFirst({where:{id,...collectionScope(customerId)},include:purchaseInclude});if(!row)reject(404);return row;}

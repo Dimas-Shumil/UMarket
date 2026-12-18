@@ -56,6 +56,7 @@ test('09.5 isolated PostgreSQL: paid pickup, split delivery, consolidation, owne
  const f=await fixture(),p=await pay(f);
  // A previously paid 09.4A order is migrated without releasing the reserve or rewriting payment evidence.
  await sql.query(await readFile(new URL('../prisma/migrations/20261219090500_paid_order_fulfillment/migration.sql',import.meta.url),'utf8'));
+ await sql.query(await readFile(new URL('../prisma/migrations/20261219090600_refunds/migration.sql',import.meta.url),'utf8'));
  const paymentEvents=await db.paymentEvent.count({where:{paymentId:p.id}});
  const unpaid=await fixture();assert.equal((await proceed(unpaid,await cmd(unpaid,'PICKUP_PROCESS'))).status,409);
  const uncertain=await create(unpaid,await request(unpaid,'unknown'));assert.equal((await submitFakePayment(db,uncertain.id,randomUUID(),qa)).status,'UNKNOWN');

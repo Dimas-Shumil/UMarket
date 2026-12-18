@@ -1,3 +1,5 @@
+import {createRefund,syncYooKassaRefund,queueRefundHint} from '../services/refund.service.js';
+import {createYooKassaRefundProvider} from '../services/refunds/yookassa-refund-provider.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
@@ -158,4 +160,32 @@ test('09.2 isolated PostgreSQL: YooKassa identity, concurrent submission, recove
  // SQL keeps the QA-only provider boundary and the original financial snapshots.
  await assert.rejects(sql.query('UPDATE "Payment" SET "providerTest"=false WHERE id=$1',[p.id]));
  assert.notEqual(realFetch,globalThis.fetch);
+ // Stage 09.6: internal fake HTTP only, never wired into the public app.
+ const refundEnv={...qa,REFUNDS_ENABLED:'1'},line=await db.paymentItem.findFirstOrThrow({where:{paymentId:p.id}});
+ let refundPosts=0,refundGets=0,lose=false,rawRefund;
+ const adapter=createYooKassaRefundProvider({test:true,shopId:qa.YOOKASSA_SHOP_ID,secretKey:'mock-yookassa-09.6',timeoutMs:1000},async(url,options)=>{
+  if(options.method==='POST'){
+   refundPosts++;const body=JSON.parse(options.body);rawRefund={id:randomUUID(),payment_id:body.payment_id,amount:body.amount,status:'pending'};
+   if(lose)throw Error('lost refund response');return response(rawRefund);
+  }
+  refundGets++;assert.equal(url,'https://api.yookassa.ru/v3/refunds/'+rawRefund.id);return response({...rawRefund,status:'succeeded'});
+ });
+ const refundData=amount=>({operationId:randomUUID(),paymentId:p.id,reason:'QA',items:[{paymentItemId:line.id,amountKopecks:amount}]});
+ const r1=refundData('3000');
+ assert.equal((await createRefund(db,ownerSession,f.row.id,r1,'qa96',refundEnv)).status,409);
+ assert.equal((await createRefund(db,ownerSession,f.row.id,r1,'qa96',refundEnv,adapter)).status,200);
+ const sync=(r,client=db)=>syncYooKassaRefund(client,ownerSession,f.row.id,r.operationId,adapter,refundEnv);
+ await Promise.all([sync(r1),sync(r1,db2)]);
+ assert.equal(refundPosts,1);
+ await queueRefundHint(db,ownerSession,f.row.id,r1.operationId,'refund.succeeded',refundEnv);
+ await queueRefundHint(db,ownerSession,f.row.id,r1.operationId,'refund.succeeded',refundEnv);
+ assert.equal(await db.refundWebhookInbox.count(),1);
+ assert.equal((await sync(r1)).result.status,'SUCCEEDED');assert.equal(refundGets,1);
+ await sync(r1);assert.equal(refundGets,1);
+ assert.equal(await db.refundEvent.count({where:{refundId:r1.operationId,status:'SUCCEEDED'}}),1);
+ lose=true;const r2=refundData('7000');assert.equal((await createRefund(db,ownerSession,f.row.id,r2,'qa96',refundEnv,adapter)).status,200);
+ assert.equal((await sync(r2)).result.status,'UNKNOWN');await sync(r2);assert.equal(refundPosts,2);
+ assert.equal((await createRefund(db,ownerSession,f.row.id,refundData('1'),'qa96',refundEnv,adapter)).status,409);
+ assert.equal((await hold(f)).paymentState,'SUCCEEDED');
+
 });

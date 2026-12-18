@@ -20,6 +20,7 @@ const origin = z.string().refine((value) => {
   } catch { return false; }
 });
 const schema = z.object({
+  REFUNDS_ENABLED: z.enum(['0', '1']).default('0'),
   PAID_FULFILLMENT_ENABLED: z.enum(['0', '1']).default('0'),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.string().min(1).default('127.0.0.1'),

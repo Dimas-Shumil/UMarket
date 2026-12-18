@@ -111,6 +111,7 @@ model CustomerProfile {
 }
 
 model Employee {
+  refunds Refund[]
   fulfillmentEvents FulfillmentEvent[]
   issuedSaleClaims OfflineSaleClaim[]
   fittingIssuesOpened FittingIssue[] @relation("FittingIssueOpener")
@@ -1444,6 +1445,7 @@ enum PaymentStatus {
   CANCELLED
 }
 model Payment {
+  refunds Refund[]
   fulfillmentEvents FulfillmentEvent[]
   id String @id @default(uuid()) @db.Uuid
   orderId String @db.Uuid
@@ -1487,6 +1489,7 @@ model Payment {
   @@index([status, updatedAt])
 }
 model PaymentItem {
+  refundItems RefundItem[]
   fulfillmentItem FulfillmentItem?
   id String @id @default(uuid()) @db.Uuid
   paymentId String @db.Uuid
@@ -1704,4 +1707,85 @@ model FulfillmentItem {
   eventId String @db.Uuid
   event FulfillmentEvent @relation(fields: [eventId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   @@index([eventId])
+}
+
+// 09.6: immutable allocation ledger. Current state is the latest RefundEvent.
+model Refund {
+  id String @id @db.Uuid
+  paymentId String @db.Uuid
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  employeeId String @db.Uuid
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  amountKopecks BigInt
+  currency String @db.Char(3)
+  reason String
+  fingerprint String
+  providerRequest Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  items RefundItem[]
+  events RefundEvent[]
+  commands RefundCommand[]
+  job RefundSyncJob?
+  providerIdentity RefundProviderIdentity?
+  @@index([paymentId])
+}
+model RefundItem {
+  id String @id @db.Uuid
+  refundId String @db.Uuid
+  refund Refund @relation(fields: [refundId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  paymentItemId String? @db.Uuid
+  paymentItem PaymentItem? @relation(fields: [paymentItemId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  lineKey String
+  amountKopecks BigInt
+  @@unique([refundId, lineKey])
+}
+model RefundCommand {
+  id String @id @db.Uuid
+  refundId String @db.Uuid
+  refund Refund @relation(fields: [refundId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  action String
+  fingerprint String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  event RefundEvent?
+  @@index([refundId])
+}
+model RefundEvent {
+  id String @id @db.Uuid
+  refundId String @db.Uuid
+  refund Refund @relation(fields: [refundId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  commandId String @unique @db.Uuid
+  command RefundCommand @relation(fields: [commandId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  version Int
+  status String
+  providerRefundId String?
+  reason String
+  observation Json?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([refundId, version])
+}
+model RefundProviderIdentity {
+  provider String
+  shopId String
+  providerRefundId String
+  refundId String @unique @db.Uuid
+  refund Refund @relation(fields: [refundId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@id([provider, shopId, providerRefundId])
+}
+model RefundSyncJob {
+  refundId String @id @db.Uuid
+  refund Refund @relation(fields: [refundId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  nextAttemptAt DateTime @default(now()) @db.Timestamptz(3)
+  attempts Int @default(0)
+  leaseToken String? @db.Uuid
+  leaseUntil DateTime? @db.Timestamptz(3)
+  reviewRequired Boolean @default(false)
+  @@index([reviewRequired, nextAttemptAt])
+}
+model RefundWebhookInbox {
+  provider String
+  shopId String
+  providerRefundId String
+  eventType String
+  receivedAt DateTime @default(now()) @db.Timestamptz(3)
+  @@id([provider, shopId, providerRefundId, eventType])
 }

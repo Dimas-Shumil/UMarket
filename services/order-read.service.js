@@ -1,3 +1,5 @@
+import {refundSummary,refundReadSelect} from './refunds/refund-policy.js';
+import {refundsEnabled} from '../config/refund.js';
 import {paymentReadSelect,fulfillmentReadSelect,successfulPayment,paidShipments,fulfillmentEnabled,isTestPayment,pickupActions,shipmentActions,paidStorageUntil,paidPickupDays} from './fulfillment/fulfillment-policy.js';
 import { accessibleBranches } from '../middleware/roles.js';
 import { reject } from './auth.service.js';
@@ -24,7 +26,22 @@ export function adminOrderDto(row,actor,ids,time,detail=false,env=process.env,st
   ...(detail&&{paidFulfillment:paid?{enabled:allowed,pickupAction:allowed&&row.fulfillmentMethod==='PICKUP'&&canPaidBranch(row.pickupBranch.id)?pickupActions[row.status]??null:null,shipments}:null,logistics:coord?logisticsView(row,time):null,transfers:(row.logistics?.transfers??[]).filter(t=>coord||canBranch(actor,ids,t.sourceBranchId)||canBranch(actor,ids,t.destinationBranchId)).map(t=>({id:t.id,orderItemId:t.orderItemId,sourceBranchId:t.sourceBranchId,destinationBranchId:t.destinationBranchId,status:t.status,expectedArrivalAt:t.expectedArrivalAt,issue:t.issue})),items:row.items.map(l=>({id:l.id,sourceBranch:l.sourceBranch,currentBranch:{id:l.item.branchId,name:l.item.branch?.name},verified:l.verification?.available??null,canConfirm:actionable&&row.status==='PENDING_CONFIRMATION'&&own(l)&&!l.verification,canReject:!paid&&live&&own(l)&&!row.issues.some(i=>!i.resolvedAt&&i.code==='ITEM_'+l.itemId),...(visible(l)&&{snapshot:l.snapshot,priceKopecks:currentPrice(l),originalPriceKopecks:l.unitPriceKopecks,catalogPriceKopecks:l.item.priceKopecks,itemVersion:l.item.version,reservation:dto(l.reservation),verification:l.verification,adjustments:coord?l.adjustments:[],photos:l.media.map(m=>({assetId:m.assetId,url:`/api/admin/orders/${row.id}/media/${m.assetId}/thumb.webp`}))})})),issues:row.issues.map(i=>({canResolve:live&&full&&safe&&!i.resolvedAt&&!i.code.startsWith('ITEM_'),id:i.id,code:i.code,reason:full?i.reason:null,createdAt:i.createdAt,resolvedAt:i.resolvedAt??row.cancelledAt??null}))})});
 }
 export async function loadAdminOrder(db,actor,id,ids){const row=await db.order.findFirst({where:{id,...orderScope(actor,ids)},include:orderAdminInclude});if(!row)reject(404);if(row.payments?.length&&row.status!=='CONFIRMED')row.fulfillmentEvents=await db.fulfillmentEvent.findMany({where:{orderId:id},...fulfillmentReadSelect});return row;}
-export async function orderDetail(db,actor,id,env=process.env){const ids=await branchIds(db,actor);return adminOrderDto(await loadAdminOrder(db,actor,id,ids),actor,ids,await now(db),true,env,await paidPickupDays(db));}
+export async function orderDetail(db,actor,id,env=process.env){
+ const ids=await branchIds(db,actor),row=await loadAdminOrder(db,actor,id,ids),dto=adminOrderDto(row,actor,ids,await now(db),true,env,await paidPickupDays(db));
+ if(!dto.payment)return dto;
+ const p=await db.payment.findFirst({where:{orderId:id,status:'SUCCEEDED'},include:{items:true,refunds:refundReadSelect}});
+ if(!p)return dto;
+ const owner=actor.role==='OWNER',visible=new Set(p.items.filter(i=>ids.has(i.branchId)).map(i=>i.id));
+ dto.refunds=refundSummary(p,{lines:owner,allowedItems:owner?null:visible});
+ dto.refunds.enabled=owner&&p.provider==='FAKE'&&refundsEnabled(env);
+ const affected=new Set(p.refunds.filter(r=>r.events[0]?.status!=='CANCELLED').flatMap(r=>r.items.map(i=>i.paymentItemId)));
+ if(dto.paidFulfillment&&affected.size){
+  const blocks=lines=>affected.has(null)||p.items.some(i=>affected.has(i.id)&&lines.includes(i.orderItemId));
+  if(blocks(row.items.map(i=>i.id)))dto.paidFulfillment.pickupAction=null;
+  for(const sh of dto.paidFulfillment.shipments)if(blocks(sh.items))sh.action=null;
+ }
+ return dto;
+}
 export async function listOrders(db,actor,{page=1,limit=25,q,branchId,status,fulfillmentMethod,from,to,sort='newest'}){return db.$transaction(async tx=>{
  const ids=await branchIds(tx,actor),time=await now(tx),storageDays=await paidPickupDays(tx);if(branchId&&actor.role!=='OWNER'&&!ids.has(branchId))reject(404);
  const text=q?{contains:q,mode:'insensitive'}:null, scopedLine=actor.role==='OWNER'?{}:{OR:[{item:{branchId:{in:[...ids]}}},{order:{pickupBranchId:{in:[...ids]}}}]};

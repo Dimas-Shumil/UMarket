@@ -73,6 +73,8 @@ export async function paidOrderOperation(db,session,id,input,requestId,security,
    prepared.push({l,pi,base});
   }
   if(!prepared.length)return denied('Пустое исполнение.');
+  const [refund]=await tx.$queryRaw`SELECT refund_fulfillment_block(${payment.id}::uuid,${shipment?.id??null}::uuid) AS blocked`;
+  if(refund?.blocked)return denied('Исполнение заблокировано финансовым возвратом.');
   const event=await tx.fulfillmentEvent.create({data:{id:input.operationId,orderId:id,paymentId:payment.id,paymentEventId:payment.events[0].id,shipmentId:shipment?.id??null,branchId,employeeId:actor.id,orderVersion:row.version+1,action,fingerprint:hash,trackingNumber:input.trackingNumber??null,evidence:input.evidence??null,createdAt:time}});
   const handedOver=['PICKUP_HANDED_OVER','SHIPMENT_DELIVERED'].includes(action);
   if(handedOver){

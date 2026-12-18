@@ -1,3 +1,4 @@
+import {attachRefunds} from './refunds.routes.js';
 import {paidOrderOperation,recoverFulfillment,validateFulfillmentInput} from '../services/fulfillment/fulfillment.service.js';
 import { z } from 'zod';
 import path from 'node:path';
@@ -21,6 +22,7 @@ const phone=z.string().trim().regex(/^\+7\d{10}$/);
 const shipment=z.strictObject({branchId:uuid,carrierName:text(120),shippingMethod:text(120),deliveryKopecks:amount,expectedDeliveryFrom:date,expectedDeliveryTo:date});
 const schemas={ISSUE_RESOLVE:z.strictObject({...base,reason:text(300)}),LOGISTICS_PLAN:z.strictObject({...base,mode:z.enum(['PICKUP','SPLIT_SHIPPING','CONSOLIDATED_SHIPPING']),branchId:uuid,expectedArrivalAt:date.optional(),reason:text(300).optional()}),LOGISTICS_EXTEND:z.strictObject({...base,hours:z.number().int().min(1).max(168),reason:text(300)}),DELIVERY_QUOTE:z.strictObject({...base,shipments:z.array(shipment).min(1).max(20)}),CONFIRM:z.strictObject(base),REJECT:z.strictObject({...base,reason:text(300),cancelReason:z.enum(['ITEM_UNAVAILABLE','ITEM_DAMAGED'])}),PROCESS:z.strictObject(base),READY:z.strictObject(base),PRICE:z.strictObject({...base,lines,proof:z.string().regex(/^[a-f0-9]{64}$/)}),CONTACTS:z.strictObject({...base,firstName:text(80),lastName:z.string().trim().max(80),phone,email:z.string().trim().toLowerCase().max(254).email(),reason:text(300)}),COMPLETE:z.strictObject({...base,confirmationCode:z.string().trim().toUpperCase().regex(/^[0-9A-F]{16}$/),expectedTotalKopecks:amount,paymentMethod:z.enum(['CASH','CARD']),paymentReceived:z.literal(true)}),ADMIN_CANCEL:z.strictObject({...base,reason:text(300)})};
 export function attachAdminOrders(api,db,guard,security,env){
+ attachRefunds(api,db,guard,env);
  const auth=guard.requireEmployee,csrf=guard.requireCsrf,id=req=>parse(uuid,req.params.id);
  api.get('/orders',auth,async(req,res)=>res.json(await listOrders(db,req.employee,parse(list,req.query))));
  api.get('/orders/summary',auth,async(req,res)=>res.json(await orderSummary(db,req.employee)));
