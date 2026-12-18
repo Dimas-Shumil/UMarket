@@ -33,9 +33,9 @@ export async function sellInTransaction(tx, actor, input, requestId, security, f
 export const createSale=(db,session,input,requestId,security)=>inventoryTransaction(db,session,(tx,actor)=>sellInTransaction(tx,actor,input,requestId,security));
 
 // Shared write primitive: callers must hold stock locks and validate all business rules.
-export async function commitLockedSale(tx,actor,{item,reservation,operationId,base,calculated,limit,settings,input,time,requestId,snapshot}) {
+export async function commitLockedSale(tx,actor,{item,reservation,operationId,base,calculated,limit,settings,input,time,requestId,snapshot,historySnapshot}) {
     if(reservation) await tx.reservation.update({where:{id:reservation.id},data:{status:'COMPLETED',releasedAt:time}});
-    const history=await saleHistory(tx,item.id);
+    const history=historySnapshot??await saleHistory(tx,item.id);
     const sale=await tx.offlineSale.create({data:{itemId:item.id,branchId:item.branchId,employeeId:actor.id,reservationId:reservation?.id??null,operationId,
       catalogPriceKopecks:item.priceKopecks,originalPriceKopecks:base,discountKopecks:calculated.discount,priceKopecks:calculated.total,
       discountReason:calculated.discount>0n?input.discountReason:null,discountLimitSnapshot:limit,paymentMethod:input.paymentMethod,soldAt:time,

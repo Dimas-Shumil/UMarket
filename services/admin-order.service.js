@@ -35,6 +35,7 @@ export async function adminOrderOperation(db,session,id,action,input,requestId,s
  const prior=await tx.orderOperation.findUnique({where:{id:input.operationId}});if(prior){if(prior.ownerKey!==key||prior.action!==action||prior.orderId!==id||!equal(prior.fingerprint,hash))return denied('Идентификатор операции уже использован.');return prior.result;}
  const time=await now(tx);
  const finish=async(outcome)=>{await tx.orderOperation.create({data:{id:input.operationId,orderId:id,ownerKey:key,action,fingerprint:hash,resultCode:outcome.status,result:outcome}});return outcome;};
+ if(row.payments?.length)return finish(denied('Предоплаченный заказ управляется отдельным контуром исполнения.'));
  if(action==='ADMIN_CANCEL'&&row.status==='CANCELLED')return finish(good());
  if(terminalOrder(row.status))return finish(denied('Заказ закрыт.'));
  if(row.version!==input.version)return finish(denied('Заказ изменился. Обновите страницу.'));

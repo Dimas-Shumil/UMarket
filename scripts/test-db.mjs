@@ -22,7 +22,7 @@ const result = spawnSync(process.execPath, ['--test', ...reporter, 'tests/databa
 await record(result,'database');
 if(result.status!==0)process.exitCode=result.status??1;
 else {
-  const extra=spawnSync(process.execPath,['--test',...reporter,'--test-concurrency=1','tests/concurrency-database.test.mjs','tests/mail-concurrency-database.test.mjs','tests/payment-database.test.mjs','tests/yookassa-database.test.mjs','tests/payment-sync-database.test.mjs','tests/fiscalization-database.test.mjs'],{env:{...process.env,JM_TEST_DB:'1'},stdio:safe?['ignore','pipe','ignore']:'inherit',encoding:'utf8',maxBuffer:16*1024*1024});
+  const extra=spawnSync(process.execPath,['--test',...reporter,'--test-concurrency=1','tests/concurrency-database.test.mjs','tests/mail-concurrency-database.test.mjs','tests/payment-database.test.mjs','tests/yookassa-database.test.mjs','tests/payment-sync-database.test.mjs','tests/fiscalization-database.test.mjs','tests/fulfillment-database.test.mjs'],{env:{...process.env,JM_TEST_DB:'1'},stdio:safe?['ignore','pipe','ignore']:'inherit',encoding:'utf8',maxBuffer:16*1024*1024});
   await record(extra,'database-extra');
   process.exitCode=extra.status??1;
 }

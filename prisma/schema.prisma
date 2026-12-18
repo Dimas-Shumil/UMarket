@@ -111,6 +111,7 @@ model CustomerProfile {
 }
 
 model Employee {
+  fulfillmentEvents FulfillmentEvent[]
   issuedSaleClaims OfflineSaleClaim[]
   fittingIssuesOpened FittingIssue[] @relation("FittingIssueOpener")
   fittingIssuesResolved FittingIssue[] @relation("FittingIssueResolver")
@@ -155,6 +156,7 @@ model Employee {
 }
 
 model Branch {
+  fulfillmentEvents FulfillmentEvent[]
   sourceFittings FittingRequest[] @relation("FittingSource")
   destinationFittings FittingRequest[] @relation("FittingDestination")
   preferredConsultations ConsultationRequest[] @relation("ConsultationPreferred")
@@ -724,9 +726,11 @@ model ReservationOperation {
 enum OfflinePaymentMethod {
   CASH
   CARD
+  PREPAID
 }
 
 model OfflineSale {
+  fulfillmentItem FulfillmentItem?
   accountLink OfflineSaleAccountLink?
   claims OfflineSaleClaim[]
   historyMedia OfflineSaleMedia[]
@@ -908,6 +912,7 @@ enum OrderCancelReason {
   EMPLOYEE_CANCELLED
 }
 model Order {
+  fulfillmentEvents FulfillmentEvent[]
   payments Payment[]
   originalClaimEmail String?
   accountLink OrderAccountLink?
@@ -963,6 +968,7 @@ model Order {
   @@index([pickupBranchId, status])
 }
 model OrderItem {
+  fulfillmentItem FulfillmentItem?
   paymentItems PaymentItem[]
   historyDocuments OrderItemDocument[]
   transfers Transfer[]
@@ -1129,6 +1135,7 @@ model DeliveryConsent {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 }
 model Shipment {
+  fulfillmentEvents FulfillmentEvent[]
   status ShipmentStatus @default(PLANNED)
   declaredValueKopecks BigInt
   trackingNumber String?
@@ -1437,6 +1444,7 @@ enum PaymentStatus {
   CANCELLED
 }
 model Payment {
+  fulfillmentEvents FulfillmentEvent[]
   id String @id @default(uuid()) @db.Uuid
   orderId String @db.Uuid
   order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
@@ -1479,6 +1487,7 @@ model Payment {
   @@index([status, updatedAt])
 }
 model PaymentItem {
+  fulfillmentItem FulfillmentItem?
   id String @id @default(uuid()) @db.Uuid
   paymentId String @db.Uuid
   payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
@@ -1507,6 +1516,7 @@ model PaymentCommand {
   @@index([paymentId])
 }
 model PaymentEvent {
+  fulfillmentEvents FulfillmentEvent[]
   id String @id @default(uuid()) @db.Uuid
   paymentId String @db.Uuid
   payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
@@ -1657,4 +1667,41 @@ model FiscalSyncSlot {
   id Int @id
   leaseToken String? @unique @db.Uuid
   leaseUntil DateTime? @db.Timestamptz(3)
+}
+
+model FulfillmentEvent {
+  id String @id @db.Uuid
+  orderId String @db.Uuid
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  paymentId String @db.Uuid
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  paymentEventId String @db.Uuid
+  paymentEvent PaymentEvent @relation(fields: [paymentEventId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  shipmentId String? @db.Uuid
+  shipment Shipment? @relation(fields: [shipmentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  employeeId String @db.Uuid
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  branchId String @db.Uuid
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  orderVersion Int
+  action String
+  fingerprint String
+  trackingNumber String?
+  evidence String?
+  createdAt DateTime @db.Timestamptz(3)
+  items FulfillmentItem[]
+  @@unique([orderId, orderVersion])
+  @@index([shipmentId, orderVersion], map: "FulfillmentEvent_shipmentId_orderVersion_idx")
+}
+
+model FulfillmentItem {
+  paymentItemId String @id @db.Uuid
+  paymentItem PaymentItem @relation(fields: [paymentItemId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  orderItemId String @unique @db.Uuid
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  saleId String @unique @db.Uuid
+  sale OfflineSale @relation(fields: [saleId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  eventId String @db.Uuid
+  event FulfillmentEvent @relation(fields: [eventId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@index([eventId])
 }

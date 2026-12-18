@@ -6,9 +6,10 @@ import {consumerSnapshot,documentRefs} from '../services/account-history.service
 const read=p=>readFile(new URL('../'+p,import.meta.url),'utf8');
 test('08.5: purchase scope includes completed paid pickup, purchased fitting and linked ordinary sale only',()=>{
  const scope=collectionScope('customer-a');assert.deepEqual(orderOwnerWhere('customer-a'),{OR:[{customerId:'customer-a'},{accountLink:{is:{customerId:'customer-a'}}}]});
- assert.equal(scope.OR.length,3);assert.deepEqual(scope.OR[0].reservation.is.orderItem.is.order.is.AND,[orderOwnerWhere('customer-a'),{status:'COMPLETED',paymentMethod:{in:['CASH','CARD_PICKUP']}}]);
+ assert.equal(scope.OR.length,4);assert.deepEqual(scope.OR[0].reservation.is.orderItem.is.order.is.AND,[orderOwnerWhere('customer-a'),{status:'COMPLETED',paymentMethod:{in:['CASH','CARD_PICKUP']}}]);
  assert.deepEqual(scope.OR[1].reservation.is.fittingRequest.is,{customerId:'customer-a',status:'COMPLETED',outcome:'PURCHASED'});
  assert.deepEqual(scope.OR[2],{accountLink:{is:{customerId:'customer-a'}},OR:[{reservationId:null},{reservation:{is:{origin:'EMPLOYEE'}}}]});
+ assert.deepEqual(scope.OR[3],{paymentMethod:'PREPAID',fulfillmentItem:{isNot:null},reservation:{is:{orderItem:{is:{order:{is:orderOwnerWhere('customer-a')}}}}}});
 });
 test('08.5: purchase code format and normalization',()=>{
  const codes=Array.from({length:100},()=>makeSaleCode());assert.equal(new Set(codes).size,100);for(const code of codes){assert.match(code,/^[A-HJ-NP-Z2-9]{20}$/);assert.equal(normalizeSaleCode(code.match(/.{5}/g).join('-').toLowerCase()),code);}

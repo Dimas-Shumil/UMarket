@@ -1,3 +1,4 @@
+import {paidOrderOperation,recoverFulfillment,validateFulfillmentInput} from '../services/fulfillment/fulfillment.service.js';
 import { z } from 'zod';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,11 +24,13 @@ export function attachAdminOrders(api,db,guard,security,env){
  const auth=guard.requireEmployee,csrf=guard.requireCsrf,id=req=>parse(uuid,req.params.id);
  api.get('/orders',auth,async(req,res)=>res.json(await listOrders(db,req.employee,parse(list,req.query))));
  api.get('/orders/summary',auth,async(req,res)=>res.json(await orderSummary(db,req.employee)));
- api.get('/orders/:id',auth,async(req,res)=>res.json(await orderDetail(db,req.employee,id(req))));
+ api.get('/orders/:id',auth,async(req,res)=>res.json(await orderDetail(db,req.employee,id(req),env)));
  api.get('/orders/:id/history',auth,async(req,res)=>res.json(await orderHistory(db,req.employee,id(req),parse(z.strictObject(pagination),req.query))));
  api.get('/orders/:id/delivery-quotes',auth,async(req,res)=>res.json(await deliveryQuoteHistory(db,req.employee,id(req),parse(z.strictObject(pagination),req.query))));
- api.get('/orders/:id/issues',auth,async(req,res)=>res.json((await orderDetail(db,req.employee,id(req))).issues));
+ api.get('/orders/:id/issues',auth,async(req,res)=>res.json((await orderDetail(db,req.employee,id(req),env)).issues));
  api.get('/orders/:id/operations/:operationId',auth,async(req,res)=>await respond(res,()=>recoverAdminOrderOperation(db,req.employee,id(req),parse(uuid,req.params.operationId),security)));
+ api.post('/orders/:id/paid-fulfillment',auth,csrf,async(req,res)=>await respond(res,()=>paidOrderOperation(db,req.adminSession,id(req),validateFulfillmentInput(req.body),req.id,security,env)));
+ api.get('/orders/:id/paid-fulfillment/:operationId',auth,async(req,res)=>await respond(res,()=>recoverFulfillment(db,req.employee,id(req),parse(uuid,req.params.operationId))));
  api.post('/orders/:id/price-quote',auth,csrf,async(req,res)=>await respond(res,()=>quoteOrderPrice(db,req.adminSession,id(req),parse(z.strictObject({lines}),req.body),security)));
  for(const [suffix,action] of [['issues/:issueId/resolve','ISSUE_RESOLVE'],['logistics/plan','LOGISTICS_PLAN'],['logistics/extend-hold','LOGISTICS_EXTEND'],['delivery-quotes','DELIVERY_QUOTE'],['items/:lineId/confirm','CONFIRM'],['items/:lineId/reject','REJECT'],['start-processing','PROCESS'],['ready-for-pickup','READY'],['price-adjustments','PRICE'],['contacts','CONTACTS'],['complete','COMPLETE'],['cancel','ADMIN_CANCEL']]){
   api.post('/orders/:id/'+suffix,auth,csrf,async(req,res)=>await respond(res,()=>adminOrderOperation(db,req.adminSession,id(req),action,{...parse(schemas[action],req.body),...(req.params.lineId&&{lineId:parse(uuid,req.params.lineId)}),...(req.params.issueId&&{issueId:parse(uuid,req.params.issueId)})},req.id,security)));

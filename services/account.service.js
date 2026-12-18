@@ -1,3 +1,4 @@
+import {paidPickupDays} from './fulfillment/fulfillment-policy.js';
 import {reject} from './auth.service.js';
 import {buyerOrderInclude,orderDto} from './order.service.js';
 import {fittingDto,fittingInclude} from './fitting.service.js';
@@ -21,13 +22,13 @@ export function purchasePhotos(row){
 export function purchaseDocuments(row){return [...new Map([...(row.reservation?.orderItem?.historyDocuments??[]),...row.historyDocuments].filter(validLink).map(x=>[x.assetId,x])).values()];}
 export function purchaseDto(row){const line=row.reservation?.orderItem,fit=row.reservation?.fittingRequest;return jsonSafe({id:row.id,soldAt:row.soldAt,priceKopecks:row.priceKopecks,currency:row.currency,branch:row.branch,snapshot:consumerSnapshot({...line?.snapshot,...fit?.snapshot,...row.snapshot}),source:line?{type:'ORDER',id:line.order.id,number:line.order.number}:fit?{type:'FITTING',id:fit.id,number:fit.number}:{type:'OFFLINE'},photos:purchasePhotos(row).map(x=>({assetId:x.assetId,source:x.source,url:`/api/account/collection/${row.id}/media/${x.assetId}/thumb.webp`,fullUrl:`/api/account/collection/${row.id}/media/${x.assetId}/full.webp`})),documents:purchaseDocuments(row).map(docDto)});}
 const consultationSelect={id:true,number:true,topic:true,createdAt:true,updatedAt:true,status:true,preferredContactMethod:true,preferredBranch:{select:{name:true}},assignedBranch:{select:{name:true}}};
-export async function accountOrder(db,customerId,id,security){const row=await db.order.findFirst({where:{id,...orderOwnerWhere(customerId)},include:buyerOrderInclude});if(!row)reject(404);return orderDto(row,security);}
+export async function accountOrder(db,customerId,id,security){const row=await db.order.findFirst({where:{id,...orderOwnerWhere(customerId)},include:buyerOrderInclude});if(!row)reject(404);return orderDto(row,security,await paidPickupDays(db));}
 export async function accountFitting(db,customerId,id,security){const row=await db.fittingRequest.findFirst({where:{id,customerId},include:fittingInclude});if(!row)reject(404);return fittingDto(row,security);}
 export async function accountConsultation(db,customerId,id){const row=await db.consultationRequest.findFirst({where:{id,customerId},select:consultationSelect});if(!row)reject(404);return row;}
 export async function accountPurchase(db,customerId,id){const row=await db.offlineSale.findFirst({where:{id,...collectionScope(customerId)},include:purchaseInclude});if(!row)reject(404);return row;}
 export async function listAccount(db,customerId,kind,q,security){return db.$transaction(async tx=>{
  switch(kind){
- case 'orders':return page(tx.order,{AND:[orderOwnerWhere(customerId),statusWhere(q.status)]},q,{include:buyerOrderInclude,orderBy:sort('createdAt',q)},r=>orderDto(r,security));
+ case 'orders':{const days=await paidPickupDays(tx);return page(tx.order,{AND:[orderOwnerWhere(customerId),statusWhere(q.status)]},q,{include:buyerOrderInclude,orderBy:sort('createdAt',q)},r=>orderDto(r,security,days));}
  case 'fittings':return page(tx.fittingRequest,{customerId,...statusWhere(q.status)},q,{include:fittingInclude,orderBy:sort('createdAt',q)},r=>fittingDto(r,security));
  case 'consultations':return page(tx.consultationRequest,{customerId,...statusWhere(q.status)},q,{select:consultationSelect,orderBy:sort('createdAt',q)},r=>r);
  case 'collection':return page(tx.offlineSale,{AND:[collectionScope(customerId),...(q.category?[{snapshot:{path:['categorySlug'],equals:q.category}}]:[])]},q,{include:purchaseInclude,orderBy:sort('soldAt',q)},purchaseDto);
@@ -39,6 +40,7 @@ export async function overview(db,customerId,security){return db.$transaction(as
  const [profile,orders,fittings,collection,favorites,activeOrders,activeFittings,consultations,recent]=await Promise.all([
  tx.customerProfile.findUniqueOrThrow({where:{id:customerId},select:{firstName:true}}),tx.order.count({where:o}),tx.fittingRequest.count({where:f}),tx.offlineSale.count({where:collectionScope(customerId)}),tx.favorite.count({where:{list:{customerId}}}),
  tx.order.findMany({where:o,include:buyerOrderInclude,orderBy:{createdAt:'desc'},take:10}),tx.fittingRequest.findMany({where:f,include:fittingInclude,orderBy:{createdAt:'desc'},take:10}),tx.consultationRequest.findMany({where:c,select:consultationSelect,orderBy:{createdAt:'desc'},take:10}),tx.offlineSale.findMany({where:collectionScope(customerId),include:purchaseInclude,orderBy:[{soldAt:'desc'},{id:'asc'}],take:4})]);
- return {profile,counts:{orders,fittings,collection,favorites},orders:activeOrders.map(x=>orderDto(x,security)),fittings:activeFittings.map(x=>fittingDto(x,security)),consultations,recent:recent.map(purchaseDto)};
+ const days=await paidPickupDays(tx);
+ return {profile,counts:{orders,fittings,collection,favorites},orders:activeOrders.map(x=>orderDto(x,security,days)),fittings:activeFittings.map(x=>fittingDto(x,security)),consultations,recent:recent.map(purchaseDto)};
 },{isolationLevel:'RepeatableRead'});}
 export async function accountDocument(db,customerId,id){const link=await db.orderItemDocument.findFirst({where:{id,orderItem:{order:{is:orderOwnerWhere(customerId)}}},include:{asset:true}})??await db.offlineSaleDocument.findFirst({where:{id,sale:{is:collectionScope(customerId)}},include:{asset:true}});if(!link||!validLink(link))reject(404);return link;}
