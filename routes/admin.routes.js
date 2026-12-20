@@ -1,3 +1,4 @@
+import {attachFinancial} from './admin-financial.routes.js';
 import {assignmentOptions} from '../services/request-admin-policy.js';
 import {uuid as requestUuid,parse as parseRequest} from './admin-reservations.routes.js';
 import {attachAdminFittings} from './admin-fittings.routes.js';
@@ -39,11 +40,12 @@ const sections = [
   { path: '/reservations', page: 'reservations', label: 'Резервы' },
   { path: '/transfers', page: 'transfers', label: 'Перемещения' },
   { path: '/sales', page: 'sales', label: 'Продажи' },
+  { path: '/finances', page: 'finances', label: 'Финансы', financeOnly: true },
   { path: '/settings', page: 'settings', label: 'Настройки', ownerOnly: true },
 ];
 
-function navigation(activePath, isOwner) {
-  return sections.filter(section => isOwner || !section.ownerOnly).map(({ path, label }) => {
+function navigation(activePath, isOwner, role) {
+  return sections.filter(section => (isOwner || !section.ownerOnly) && (!section.financeOnly || role !== 'STAFF')).map(({ path, label }) => {
     const href = path === '/' ? '/admin' : '/admin' + path;
     const current = path === activePath ? ' aria-current="page"' : '';
     return `<a href="${href}"${current}>${label}</a>`;
@@ -98,20 +100,21 @@ export function adminRoutes(db, security, env) {
   attachReservations(api, db, guard, security);
   attachTransfers(api,db,guard,media,security);
   attachSales(api, db, guard, security);
+  attachFinancial(api,db,guard,env);
   attachAdminOrders(api,db,guard,security,env);
   attachTradeSettings(api, db, guard);
   api.get('/request-assignees',guard.requireEmployee,async(req,res)=>res.json(await assignmentOptions(db,req.employee,parseRequest(requestUuid,req.query.branchId))));
   attachAdminFittings(api,db,guard,security,env);
   attachAdminConsultations(api,db,guard,security);
-  const sectionPage = ({ path, page, ownerOnly }) => async (req, res) => {
+  const sectionPage = ({ path, page, ownerOnly, financeOnly }) => async (req, res) => {
     const employee = await guard.employee(req);
     if (!employee) { guard.clear(res); return res.redirect('/admin/login'); }
     const isOwner = employee.role === 'OWNER';
-    if (ownerOnly && !isOwner) reject(403);
+    if (ownerOnly && !isOwner || financeOnly && employee.role==='STAFF') reject(403);
     if (req.params.catalogId && !z.uuid().safeParse(req.params.catalogId).success) reject(404);
 
     const html = await readFile(file(page), 'utf8');
-    res.type('html').send(html.replace('<!-- admin-links -->', navigation(path, isOwner)));
+    res.type('html').send(html.replace('<!-- admin-links -->', navigation(path, isOwner, employee.role)));
   };
   for (const section of sections) pages.get(section.path, guard.load, sectionPage(section));
   pages.get('/orders/:catalogId',guard.load,sectionPage({path:'/orders',page:'order'}));

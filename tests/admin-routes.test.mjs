@@ -46,7 +46,7 @@ test('admin navigation keeps the same ordered links across accessible pages', as
     session: { findFirst: async ({ where }) => ({
       userId: rolesByDigest.get(where.tokenDigest), scope: 'ADMIN', user: { status: 'ACTIVE' }, lastSeenAt: new Date(),
     }) },
-    employee: { findFirst: async ({ where }) => ({ role: where.userId }) },
+    employee: { findFirst: async ({ where }) => ({ id: where.userId, role: where.userId }) },
   };
   const server = createApp({ env, probe: async () => 1, admin: adminRoutes(db, crypt, env) }).listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -57,7 +57,7 @@ test('admin navigation keeps the same ordered links across accessible pages', as
 
   const ownerPaths = ['/admin/employees', '/admin/categories', '/admin/collections', '/admin/products'];
   for (const [index, role] of roles.entries()) {
-    const expected = ['/admin', '/admin/branches', ...(role === 'OWNER' ? ownerPaths : []), '/admin/inventory', '/admin/orders', '/admin/fittings', '/admin/consultations', '/admin/reservations', '/admin/transfers', '/admin/sales', ...(role === 'OWNER' ? ['/admin/settings'] : [])];
+    const expected = ['/admin', '/admin/branches', ...(role === 'OWNER' ? ownerPaths : []), '/admin/inventory', '/admin/orders', '/admin/fittings', '/admin/consultations', '/admin/reservations', '/admin/transfers', '/admin/sales', ...(role !== 'STAFF' ? ['/admin/finances'] : []), ...(role === 'OWNER' ? ['/admin/settings'] : [])];
     const pages = expected.map(path => [path, path]);
     pages.push(['/admin/orders/00000000-0000-4000-8000-000000000001','/admin/orders']);
     if (role === 'OWNER') {
@@ -74,6 +74,10 @@ test('admin navigation keeps the same ordered links across accessible pages', as
       assert.deepEqual(Array.from(nav.matchAll(/href="([^"]+)"/g), match => match[1]), expected, path);
       assert.deepEqual(Array.from(nav.matchAll(/href="([^"]+)" aria-current="page"/g), match => match[1]), [current], path);
       assert.match(nav, /<button[^>]+>Выйти<\/button>/);
+    }
+    if (role === 'STAFF') {
+      assert.equal((await call('/admin/finances',tokens[index])).status,403);
+      assert.equal((await call('/api/admin/finances',tokens[index])).status,403);
     }
     if (role !== 'OWNER') {
       for (const path of [...ownerPaths, '/admin/settings']) assert.equal((await call(path, tokens[index])).status, 403, role + ' ' + path);

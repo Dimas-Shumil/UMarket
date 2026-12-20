@@ -359,3 +359,12 @@ body.admin-dashboard, body.admin-login { background:var(--admin-bg); color:var(-
 html:has(.admin-motion-ready) { scrollbar-gutter:stable; }
 @media (max-width:860px) { .admin-motion-ready .topbar { top:12px; } .admin-motion-ready .admin-motion-status { bottom:calc(95px + env(safe-area-inset-bottom,0px)); } }
 @media (prefers-reduced-motion:reduce) { .admin-motion-ready .shell-selection-indicator { transition:none; } }
+
+
+// Financial identifiers must wrap without expanding the mobile workspace.
+.finance-admin {
+  .catalog-item { overflow-wrap: anywhere; min-width: 0; }
+  .catalog-fields > * { min-width: 0; }
+  textarea { width: 100%; max-width: 100%; }
+  .catalog-actions { flex-wrap: wrap; }
+}

@@ -5,6 +5,7 @@ const paths = {
   '/admin/reservations':'M6 3h12v18l-6-4-6 4z',
   '/admin/fittings':'M4 8h16v13H4z M8 3v5 M16 3v5 M4 12h16',
   '/admin/consultations':'M4 4h16v12H9l-5 4z M8 9h8 M8 12h5',
+  '/admin/finances':'M3 19h18 M6 16V9 M12 16V5 M18 16v-5',
   '/admin/sales':'M4 6h16v13H4z M4 10h16 M8 15h4',
   '/admin/products':'M12 3 21 9 12 21 3 9z M3 9h18 M8 9l4 12 4-12',
   '/admin/categories':'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -17,7 +18,7 @@ const paths = {
   menu:'M4 6h16 M4 12h16 M4 18h16',search:'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0 M15 15l5 5',close:'M5 5l14 14 M19 5 5 19',
 };
 const groups = [
-  ['Рабочий кабинет', ['/admin','/admin/orders','/admin/reservations','/admin/fittings','/admin/consultations','/admin/sales']],
+  ['Рабочий кабинет', ['/admin','/admin/orders','/admin/reservations','/admin/fittings','/admin/consultations','/admin/sales','/admin/finances']],
   ['Каталог и склад', ['/admin/products','/admin/categories','/admin/collections','/admin/inventory','/admin/transfers']],
   ['Управление', ['/admin/branches','/admin/employees','/admin/settings']],
 ];

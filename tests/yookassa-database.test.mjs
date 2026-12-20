@@ -1,3 +1,5 @@
+import {recordCheck} from '../services/financial/financial-reconciliation.service.js';
+import {financeRead} from '../services/financial/financial-read.service.js';
 import {createRefund,syncYooKassaRefund,queueRefundHint} from '../services/refund.service.js';
 import {createYooKassaRefundProvider} from '../services/refunds/yookassa-refund-provider.js';
 import test from 'node:test';
@@ -109,6 +111,18 @@ test('09.2 isolated PostgreSQL: YooKassa identity, concurrent submission, recove
  assert.equal((await hold(f)).paymentState,'SUCCEEDED');assert.equal((await fresh(f.row.id)).status,'CONFIRMED');
  assert.equal((await db.item.findUniqueOrThrow({where:{id:f.stock.id}})).status,'AT_BRANCH');
  const before=calls.length;await service.recover(db2,p.id,randomUUID());assert.equal(calls.length,before);
+ const ownerActor=await db.employee.findFirstOrThrow({where:{userId:owner.id}});
+ const local=await db.payment.findUniqueOrThrow({where:{id:p.id}});
+ const observed={kind:'PAYMENT',provider:'YOOKASSA',mode:'TEST',shopId:local.shopId,paymentId:local.id,externalId:local.providerPaymentId,status:'SUCCEEDED',currency:'RUB',amountKopecks:10000n};
+ const bad=await recordCheck(db,ownerSession,qa,{paymentId:p.id,operationId:randomUUID()},{sourceVersion:local.version,refundVersions:{},complete:true,items:[{...observed,amountKopecks:10001n}]});
+ assert.ok(bad.event.foundCodes.includes('PROVIDER_AMOUNT_MISMATCH'));
+ const good=await recordCheck(db,ownerSession,qa,{paymentId:p.id,operationId:randomUUID()},{sourceVersion:local.version,refundVersions:{},complete:true,items:[observed]});
+ assert.equal(good.event.foundCodes.includes('PROVIDER_AMOUNT_MISMATCH'),false);
+ const discrepancy=await db.financialDiscrepancy.findUniqueOrThrow({where:{paymentId_code:{paymentId:p.id,code:'PROVIDER_AMOUNT_MISMATCH'}}});
+ assert.equal((await db.financialDiscrepancyEvent.findFirstOrThrow({where:{discrepancyId:discrepancy.id},orderBy:{version:'desc'}})).status,'RESOLVED');
+ assert.equal(calls.length,before);
+ assert.equal((await financeRead(db,ownerActor,{mode:'TEST',page:1,limit:30})).totals[0].paid,'10000');
+
 
  const g=await fixture(),lost=await create(g,await request(g));behavior.set(lost.id,'lost');
  assert.equal((await service.submit(db,lost.id,randomUUID())).status,'UNKNOWN');assert.equal(countPosts(lost.id),1);

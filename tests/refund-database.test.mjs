@@ -1,3 +1,5 @@
+import {recordCheck,reviewIssue} from '../services/financial/financial-reconciliation.service.js';
+import {financeRead} from '../services/financial/financial-read.service.js';
 import {createRefund,advanceFakeRefund} from '../services/refund.service.js';
 import {normalizeInput,providerRequest} from '../services/refunds/refund-policy.js';
 import {paidOrderOperation} from '../services/fulfillment/fulfillment.service.js';
@@ -52,12 +54,31 @@ test('09.6 isolated PostgreSQL: refund limits, concurrency, immutable history, Q
  const pay=async f=>{const p=await create(f,await request(f,'success'));assert.equal((await submitFakePayment(db,p.id,randomUUID(),qa)).status,'SUCCEEDED');return p;};
  const f=await fixture(),p=await pay(f),payment=await db.payment.findUniqueOrThrow({where:{id:p.id},include:{items:true}});
  const pi=payment.items[0],employee=await db.employee.findFirstOrThrow({where:{userId:owner.id}});
+ // 09.7: concurrent idempotent audit and exact confirmed amount, without writes to money history.
+ const before=await db.payment.findUniqueOrThrow({where:{id:p.id}});
+ const checkInput={paymentId:p.id,operationId:randomUUID()};
+ const audits=await Promise.all([recordCheck(db,ownerSession,qa,checkInput),recordCheck(db2,ownerSession,qa,checkInput)]);
+ assert.equal(audits[0].id,audits[1].id);
+ assert.equal(await db.financialReconciliationRun.count(),1);
+ assert.deepEqual(await db.payment.findUniqueOrThrow({where:{id:p.id}}),before);
+ assert.equal((await financeRead(db,employee,{mode:'TEST',page:1,limit:30})).totals[0].paid,'10000');
+ await assert.rejects(db.financialReconciliationRun.update({where:{id:checkInput.operationId},data:{sourceVersion:99}}));
+ await assert.rejects(db.financialReconciliationRun.delete({where:{id:checkInput.operationId}}));
+ await assert.rejects(reviewIssue(db,ownerSession,qa,{id:randomUUID(),operationId:randomUUID(),status:'RESOLVED',version:1}));
+
  const data=(amount,operationId=randomUUID())=>({operationId,paymentId:p.id,reason:'QA refund',items:[{paymentItemId:pi.id,amountKopecks:String(amount)}]});
  const make=(input,client=db,context=qa,session=ownerSession)=>createRefund(client,session,f.row.id,input,'qa96',context);
  const advance=(refundId,scenario,operationId=randomUUID())=>advanceFakeRefund(db,ownerSession,f.row.id,refundId,{operationId,scenario},'qa96',qa);
  await assert.rejects(make(data(1),db,{...qa,REFUNDS_ENABLED:'0'}),e=>e.status===503);
  const manager=await db.user.create({data:{email:'manager@example.test',emailKey:'manager@example.test',passwordHash:'test',status:'ACTIVE',employee:{create:{role:'MANAGER'}}}});
  const managerSession=(await issueSession(db,crypt,manager.id,'ADMIN')).session;
+ const managerActor=await db.employee.findFirstOrThrow({where:{userId:manager.id}});
+ assert.deepEqual((await financeRead(db,managerActor,{mode:'TEST',page:1,limit:30})).rows,[]);
+ await db.employeeBranch.create({data:{employeeId:managerActor.id,branchId:a.id}});
+ assert.equal((await financeRead(db,managerActor,{mode:'TEST',page:1,limit:30})).totals[0].paid,'10000');
+ await assert.rejects(financeRead(db,managerActor,{mode:'TEST',page:1,limit:30,branchId:b.id}),e=>e.status===403);
+ await assert.rejects(recordCheck(db,managerSession,qa,{paymentId:p.id,operationId:randomUUID()}),e=>e.status===403);
+
  await assert.rejects(make(data(1),db,qa,managerSession),e=>e.status===403);
  assert.equal((await make(data(10001))).status,409);
  const first=data(6000),second=data(6000);
@@ -74,9 +95,23 @@ test('09.6 isolated PostgreSQL: refund limits, concurrency, immutable history, Q
  const step=randomUUID();assert.equal((await advance(id,'success',step)).result.status,'SUBMITTING');
  assert.equal((await advance(id,'success',step)).result.status,'SUBMITTING');
  assert.equal((await advance(id,'unknown')).result.status,'UNKNOWN');
+ const observed=await recordCheck(db,ownerSession,qa,{paymentId:p.id,operationId:randomUUID()});
+ assert.ok(observed.event.foundCodes.includes('REFUND_UNKNOWN'));
+ const issue=await db.financialDiscrepancy.findUniqueOrThrow({where:{paymentId_code:{paymentId:p.id,code:'REFUND_UNKNOWN'}}});
+ const review={id:issue.id,operationId:randomUUID(),status:'ACKNOWLEDGED',version:1,comment:'QA'};
+ const reviewed=await reviewIssue(db,ownerSession,qa,review);
+ assert.equal((await reviewIssue(db,ownerSession,qa,review)).id,reviewed.id);
+ await assert.rejects(reviewIssue(db,ownerSession,qa,{...review,operationId:randomUUID(),status:'RESOLVED',version:2}));
+ const reserved=(await financeRead(db,employee,{mode:'TEST',page:1,limit:30})).totals[0];
+ assert.equal(reserved.reserved,'6000');assert.equal(reserved.net,'10000');
+
  assert.equal((await make(data(4001))).status,409);
  assert.equal((await hold(f)).status,'ACTIVE');assert.equal((await hold(f)).paymentState,'SUCCEEDED');
  assert.equal((await advance(id,'cancel')).result.status,'CANCELLED');
+ await recordCheck(db,ownerSession,qa,{paymentId:p.id,operationId:randomUUID()});
+ const resolved=await db.financialDiscrepancyEvent.findFirstOrThrow({where:{discrepancyId:issue.id},orderBy:{version:'desc'}});
+ assert.equal(resolved.status,'RESOLVED');assert.equal(resolved.version,3);
+
  assert.equal((await advance(id,'success')).result.status,'CANCELLED');
  // Direct SQL/Prisma writes cannot bypass financial invariants.
  const x=normalizeInput(data(10001));
@@ -104,6 +139,9 @@ test('09.6 isolated PostgreSQL: refund limits, concurrency, immutable history, Q
  assert.equal(await db.fulfillmentItem.count({where:{paymentItemId:pi.id}}),1);
  assert.equal(await db.refundEvent.count({where:{refundId:full.operationId,status:'SUCCEEDED'}}),1);
  assert.equal(await db.refundEvent.count({where:{refundId:part.operationId,status:'SUCCEEDED'}}),1);
+ const summary=(await financeRead(db,employee,{mode:'TEST',page:1,limit:30})).totals[0];
+ assert.equal(summary.paid,'10000');assert.equal(summary.returned,'10000');assert.equal(summary.net,'0');assert.equal(summary.fulfilled,'10000');assert.equal(summary.reserved,'0');
+
  assert.equal(await db.fiscalOperation.count({where:{paymentId:p.id}}),0);
  // Competing pre-fulfillment refund and preparation: the final handover must
  // be blocked once the refund wins, regardless of earlier preparation.

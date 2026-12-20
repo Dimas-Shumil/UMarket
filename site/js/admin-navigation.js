@@ -6,6 +6,7 @@ const routeModules={
  '/admin/categories':'admin-catalog.js','/admin/collections':'admin-catalog.js','/admin/products':'admin-catalog.js',
  '/admin/inventory':'admin-inventory.js','/admin/orders':'admin-orders.js','/admin/fittings':'admin-requests.js',
  '/admin/consultations':'admin-requests.js','/admin/reservations':'admin-trade.js','/admin/sales':'admin-trade.js',
+ '/admin/finances':'admin-financial.js',
  '/admin/settings':'admin-trade.js','/admin/transfers':'admin-transfers.js',
 };
 export function routeFor(href,base){

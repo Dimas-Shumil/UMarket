@@ -5,7 +5,7 @@ import {routeFor} from '../site/js/admin-navigation.js';
 const base='https://shop.example/admin';
 const read=p=>readFile(new URL('../'+p,import.meta.url),'utf8');
 test('all protected sections use registered page modules',()=>{
- const paths=['','/branches','/employees','/categories','/collections','/products','/inventory','/orders','/fittings','/consultations','/reservations','/transfers','/sales','/settings'];
+ const paths=['','/branches','/employees','/categories','/collections','/products','/inventory','/orders','/fittings','/consultations','/reservations','/transfers','/sales','/finances','/settings'];
  for(const path of paths)assert.ok(routeFor('/admin'+path,base)?.module,path);
  assert.equal(routeFor('/admin/products/new',base).section,'/admin/products');
  assert.equal(routeFor('/admin/products/abcdef12-3456-7890-abcd-ef1234567890/edit',base).module,'admin-catalog.js');
@@ -18,8 +18,8 @@ test('credentials, public routes and other origins are not soft navigation targe
 test('page lifecycle scopes timers, requests, navigation and write protection',async()=>{
  const js=await read('site/js/admin-navigation.js');
  for(const pattern of [/controller\.abort\(\)/,/window\.clearInterval\(id\)/,/window\.clearTimeout\(id\)/,/if\(write&&!active\)/,/current\?\.writing/,/sameLinks\(shell\.authorized/,/current\.employee\.role!==next\.employee\.role/,/previous\?\.dispose\(\)/,/history\[replace\?'replaceState':'pushState'\]/,/new DOMParser\(\)/])assert.match(js,pattern);
- for(const file of ['branches','catalog','employees','inventory','orders','requests','trade','transfers']){
-  const page=await read('site/js/admin-'+file+'.js');assert.match(page,/export function mountPage\(scope\)/);assert.match(page,/scope\.guard=/);assert.match(page,/registerPage\(import\.meta\.url, mountPage\)/);
+ for(const file of ['branches','catalog','employees','inventory','orders','requests','trade','transfers','financial']){
+  const page=await read('site/js/admin-'+file+'.js');assert.match(page,/export (?:async )?function mountPage\(scope\)/);assert.match(page,/scope\.guard=/);assert.match(page,/registerPage\(import\.meta\.url, mountPage\)/);
  }
 });
 test('selection indicator is persistent and reduced motion is supported',async()=>{

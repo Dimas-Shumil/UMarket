@@ -111,6 +111,8 @@ model CustomerProfile {
 }
 
 model Employee {
+  financialRuns FinancialReconciliationRun[]
+  financialDiscrepancyEvents FinancialDiscrepancyEvent[]
   refunds Refund[]
   fulfillmentEvents FulfillmentEvent[]
   issuedSaleClaims OfflineSaleClaim[]
@@ -1445,6 +1447,8 @@ enum PaymentStatus {
   CANCELLED
 }
 model Payment {
+  financialRuns FinancialReconciliationRun[]
+  financialDiscrepancies FinancialDiscrepancy[]
   refunds Refund[]
   fulfillmentEvents FulfillmentEvent[]
   id String @id @default(uuid()) @db.Uuid
@@ -1788,4 +1792,53 @@ model RefundWebhookInbox {
   eventType String
   receivedAt DateTime @default(now()) @db.Timestamptz(3)
   @@id([provider, shopId, providerRefundId, eventType])
+}
+
+model FinancialReconciliationRun {
+  id String @id @db.Uuid
+  paymentId String @db.Uuid
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  employeeId String @db.Uuid
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  sourceVersion Int
+  sourceVersions Json
+  inputFingerprint String
+  event FinancialReconciliationEvent?
+  discrepancyEvents FinancialDiscrepancyEvent[]
+  @@index([paymentId, createdAt])
+}
+model FinancialReconciliationEvent {
+  id String @id @db.Uuid
+  runId String @unique @db.Uuid
+  run FinancialReconciliationRun @relation(fields: [runId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  observationKind String
+  checkedCodes String[]
+  foundCodes String[]
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+}
+model FinancialDiscrepancy {
+  id String @id @db.Uuid
+  paymentId String @db.Uuid
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  code String
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  events FinancialDiscrepancyEvent[]
+  @@unique([paymentId, code])
+}
+model FinancialDiscrepancyEvent {
+  id String @id @db.Uuid
+  discrepancyId String @db.Uuid
+  discrepancy FinancialDiscrepancy @relation(fields: [discrepancyId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  version Int
+  status String
+  employeeId String @db.Uuid
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  runId String? @db.Uuid
+  run FinancialReconciliationRun? @relation(fields: [runId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  comment String?
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  @@unique([discrepancyId, version])
+  @@unique([discrepancyId, runId])
+  @@index([createdAt])
 }
