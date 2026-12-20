@@ -11,6 +11,7 @@ export async function ready(page,id){
  if(id.startsWith('ACCOUNT')){await expect(page.locator('[data-account-layout]')).toBeVisible();await expect(page.locator('.account-live-section')).toBeVisible();}
  await expect.poll(()=>page.locator('main [role=status]').evaluateAll(nodes=>nodes.filter(n=>n.getClientRects().length&&!n.closest('[hidden]')).some(n=>/^Загрузка/.test(n.textContent.trim()))),{timeout:15000}).toBe(false);
  if(id.startsWith('ACCOUNT'))await expect(page.locator('.account-live-section')).not.toContainText('Повторить');
+ if(id==='ADMIN_FINANCES'){await expect(page.locator('#finance-content')).toBeVisible();await expect(page.locator('#finance-status')).not.toContainText(/Не удалось|Ошибка/);}
  if(['ADMIN','ADMIN_EMPLOYEES'].includes(id))await expect(page.locator('[data-admin-content]')).toBeVisible();
  if(['ADMIN_PRODUCT_EDIT','ADMIN_PRODUCTS_NEW'].includes(id))await expect(page.locator('#editor')).toBeVisible();
  if(id==='CHECKOUT')await expect(page.locator('[data-checkout-empty]')).toBeVisible();
@@ -37,6 +38,27 @@ export async function responsiveTest({context},row,scope){
    await withViewportPage(context,{width:w,height:h},async page=>{
     await openRoute(page,row,qa);
     await layout(page);
+    if(row.id==='ADMIN_FINANCES'&&width===1440){
+     await expect(page.locator('#finance-content')).toContainText('Тип и состояние фильтруют список операций');
+     await expect(page.locator('#finance-status')).toHaveText('');
+     await page.getByLabel('Контур').selectOption('LIVE');
+     await page.getByRole('button',{name:'Применить'}).click();
+     await expect(page.locator('#finance-content')).toContainText('За выбранный период операций нет.');
+     await expect(page.locator('#finance-status')).toHaveText('');
+     await page.getByRole('button',{name:'Операции',exact:true}).click();
+     await expect(page.locator('#finance-content')).toContainText('Страница 1');
+     await expect(page.locator('#finance-status')).toHaveText('');
+     await page.getByRole('button',{name:'Проблемы',exact:true}).click();
+     await expect(page.getByRole('heading',{name:'Зафиксированные расхождения'})).toBeVisible();
+     await expect(page.locator('#finance-status')).toHaveText('');
+     await page.getByRole('button',{name:'История',exact:true}).click();
+     await expect(page.getByRole('heading',{name:'Запуски'})).toBeVisible();
+     await expect(page.locator('#finance-status')).toHaveText('');
+     await page.getByRole('button',{name:'Сводка',exact:true}).click();
+     await expect(page.locator('#finance-content')).toContainText('За выбранный период операций нет.');
+     await expect(page.locator('#finance-status')).toHaveText('');
+    }
+
     if(scope==='BUYER'){
      if (w <= 700) {
       await page.locator('.mobile-navigation [data-account-nav]').click();

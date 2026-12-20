@@ -11,4 +11,17 @@ export async function addressDb(email){return withDatabase(async db=>(await db.q
 export const address=(label='QA адрес',house='1')=>({label,recipient:'QA Test',region:'QA Регион',city:'QA Город',postal:'000000',street:'QA Улица',house,apartment:'2'});
 export async function fillFields(form,fields){for(const [k,v] of Object.entries(fields))await form.locator(`[name=${k}]`).fill(v??'');}
 export async function addAddress(page,fields){const host=await accountPage(page,'addresses');const form=host.locator('form').filter({has:page.getByRole('button',{name:'Добавить',exact:true})});await fillFields(form,fields);const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/account/addresses'&&r.request().method()==='POST');await form.getByRole('button',{name:'Добавить',exact:true}).click();expect((await response).status()).toBe(200);await expect(host.getByRole('heading',{name:fields.label,exact:true})).toBeVisible();}
-export async function relogin(page,buyer){await accountPage(page,'');await page.getByRole('button',{name:'Выйти',exact:true}).click();await expect(page.locator('[data-account-status]').getByRole('link',{name:'Войти',exact:true})).toBeVisible();await uiLogin(page,buyer);}
+export async function relogin(page,buyer){
+ await accountPage(page,'');
+ const [logout]=await Promise.all([
+  page.waitForResponse(r=>new URL(r.url()).pathname==='/api/auth/logout'&&r.request().method()==='POST'),
+  page.getByRole('button',{name:'Выйти',exact:true}).click()
+ ]);
+ expect(logout.status()).toBe(204);
+ // The real account redirects guests to the dedicated login page.
+ await expect.poll(()=>new URL(page.url()).pathname).toBe('/login');
+ await expect(page.locator('#auth-email')).toBeVisible();
+ expect((await page.context().request.get('/api/account/overview')).status()).toBe(401);
+ await uiLogin(page,buyer);
+ expect((await page.context().request.get('/api/account/overview')).status()).toBe(200);
+}

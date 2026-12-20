@@ -26,3 +26,14 @@ test('new navigation derives permissions from existing HTML and uses native dial
  assert.match(js,/sidebar\.querySelectorAll\('a\[href\]'\)/);assert.match(js,/modal\.append\(sidebar\)/);assert.match(js,/modal\.showModal\(\)/);assert.match(js,/workspace\.prepend\(sidebar\)/);assert.doesNotMatch(js,/innerHTML|localStorage|sessionStorage/);
  assert.match(html,/<!-- admin-links -->/);assert.match(html,/data-admin-logout/);assert.match(html,/data-role-label/);
 });
+
+test('Olive Glass selects use the same-origin icon permitted by strict CSP',async()=>{
+ const scss=await read('site/scss/admin.scss'),css=await read('site/css/admin.min.css'),svg=await read('site/icons/admin-select-chevron.svg'),security=await read('middleware/security.js');
+ for(const source of [scss,css]){
+  assert.match(source,/url\(["']?\/site\/icons\/admin-select-chevron\.svg["']?\)/);
+  assert.doesNotMatch(source,/data:image\/svg\+xml/);
+ }
+ assert.match(svg,/viewBox=['"]0 0 16 16['"]/);
+ assert.match(svg,/stroke=['"]#505744['"]/);
+ assert.match(security,/imgSrc: \["'self'"\]/);
+});

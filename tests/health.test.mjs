@@ -68,6 +68,18 @@ test('storefront HTML and its public assets are served', async (t) => {
   }
 });
 
+test('favicon is a public local icon, not a missing resource', async (t) => {
+  const request = await serve(t);
+  const response = await request('/favicon.ico');
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type'), /^image\/x-icon(?:;|$)/);
+  const bytes=Buffer.from(await response.arrayBuffer());
+  assert.equal(bytes.readUInt16LE(0),0);
+  assert.equal(bytes.readUInt16LE(2),1);
+  assert.equal(bytes.readUInt16LE(4),4);
+  assert.equal((await request('/favicon.ico',{method:'HEAD'})).status,200);
+});
+
 test('unknown paths, placeholders and internal files are not served', async (t) => {
   const request = await serve(t);
   for (const path of ['/missing', '/api/missing', '/.env', '/package.json', '/prisma/schema.prisma', '/admin-pages/login.html', '/catalog.html', '/uploads/products/foo.webp', '/site/scss/main.scss']) {

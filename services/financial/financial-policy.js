@@ -70,10 +70,11 @@ export function compareBatch(local,external,{complete=false}={}){
  const by=new Map(),duplicates=new Set();
  for(const r of external){const k=key(r);if(by.has(k))duplicates.add(k);else by.set(k,r);}
  const known=new Set(local.filter(r=>r.externalId).map(key));
- return {complete:complete&&!duplicates.size,issues:[...duplicates].map(()=>({codes:['PROVIDER_DUPLICATE_ID']})).concat(local.flatMap(r=>{
+ const reliableComplete=complete&&!duplicates.size;
+ return {complete:reliableComplete,issues:[...duplicates].map(()=>({codes:['PROVIDER_DUPLICATE_ID']})).concat(local.flatMap(r=>{
   if(!r.externalId)return [{id:r.id,codes:['PROVIDER_IDENTITY_UNKNOWN']}];
   const k=key(r);if(duplicates.has(k))return [];
-  const e=by.get(k);const codes=e?compareProvider(r,e):complete?['PROVIDER_NOT_FOUND']:['PROVIDER_INCOMPLETE'];
+  const e=by.get(k);const codes=e?compareProvider(r,e):reliableComplete?['PROVIDER_NOT_FOUND']:['PROVIDER_INCOMPLETE'];
   return codes.length?[{id:r.id,codes}]:[];
  }),external.filter(r=>!known.has(key(r))&&!duplicates.has(key(r))).map(()=>({codes:['PROVIDER_ORPHAN_OPERATION']})))};
 }

@@ -9,11 +9,11 @@ const dir=safe?resolve('tmp/acceptance-runs',process.argv[3],'groups'):null;
 
 process.env.NODE_ENV = 'test';
 try { const env=loadEnv();
- if(safe){const url=new URL(env.DATABASE_URL);if(url.pathname!=='/jewelry_market_test'||!['127.0.0.1','localhost','[::1]'].includes(url.hostname)||url.searchParams.has('options')||url.hash||[...url.searchParams.keys()].some(k=>k!=='schema')||url.searchParams.get('schema')&&url.searchParams.get('schema')!=='public')throw new Error('test DB guard');
+ {const url=new URL(env.DATABASE_URL);if(url.pathname!=='/jewelry_market_test'||!['127.0.0.1','localhost','[::1]'].includes(url.hostname)||url.searchParams.has('options')||url.hash||url.searchParams.getAll('schema').length>1||[...url.searchParams.keys()].some(k=>k!=='schema')||url.searchParams.has('schema')&&url.searchParams.get('schema')!=='public')throw new Error('test DB guard');
   const {Client}=await import('pg');const client=new Client({connectionString:env.DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:5000});await client.connect();try{const {rows:[r]}=await client.query('SELECT current_database() AS database, host(inet_server_addr()) AS address');if(r?.database!=='jewelry_market_test'||!['127.0.0.1','::1'].includes(r.address))throw new Error('test DB guard');}finally{await client.end();}
  }
 }
-catch (error) { console.error(safe?'QA DB: не подтверждена отдельная локальная jewelry_market_test.':error.message); process.exit(2); }
+catch (error) { console.error('QA DB: не подтверждена отдельная локальная jewelry_market_test.'); process.exit(2); }
 const reporter=safe?['--test-reporter='+pathToFileURL(resolve('acceptance/reporters/safe-node-reporter.mjs')).href]:[];
 async function record(result,name){if(!safe)return;try{const report=JSON.parse(result.stdout);await writeFile(resolve(dir,name+'.json'),JSON.stringify(report,null,2),{flag:'wx'});}catch{console.error('QA DB: безопасный отчёт не создан.');process.exit(1);}}
 const result = spawnSync(process.execPath, ['--test', ...reporter, 'tests/database.test.mjs', 'tests/database-foundation.test.mjs', 'tests/account-sessions.test.mjs', 'tests/catalog-database.test.mjs', 'tests/shopping-database.test.mjs', 'tests/admin-staff.test.mjs', 'tests/admin-employees-database.test.mjs', 'tests/branches-database.test.mjs', 'tests/admin-catalog-database.test.mjs', 'tests/media-database.test.mjs', 'tests/item-intake-database.test.mjs', 'tests/trade-consistency.test.mjs', 'tests/transfer-database.test.mjs', 'tests/order-database.test.mjs', 'tests/fitting-database.test.mjs'], {

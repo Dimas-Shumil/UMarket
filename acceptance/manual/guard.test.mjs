@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, link, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, link, rm, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { appEnvironment, assertIdentity, blockOtherDatabases, checkedFile, manualSettings, checkQueue } from './guard.mjs';
@@ -54,7 +54,8 @@ test('other database probes require explicit denial; active mail must be synthet
 });
 
 test('hard-linked files cannot become manual storage inputs', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'umarket-manual-guard-'));
+  // Windows TEMP may be an 8.3 alias; create the test fixture under its canonical parent.
+  const dir = await mkdtemp(path.join(await realpath(tmpdir()), 'umarket-manual-guard-'));
   try {
     const file = path.join(dir, 'input');
     await writeFile(file, 'fixture');

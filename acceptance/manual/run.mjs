@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
-import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { readFile, readdir, mkdtemp, rm } from 'node:fs/promises';
+import {createInterface} from 'node:readline';
+import {assertManualMigrationSet,manual404Record} from './diagnostics.mjs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -32,7 +34,14 @@ function launch(file, args, env, cwd, capture = false) {
   return { child, done };
 }
 
-async function serve(running, signal) {
+async function serve(running, signal, trace404 = false) {
+  if (trace404) {
+    const lines = createInterface({input:running.child.stdout,crlfDelay:Infinity});
+    lines.on('line',line=>{
+      const record=manual404Record(line);
+      if(record)console.log('QA HTTP 404 '+JSON.stringify(record));
+    });
+  }
   let ready = false, log = '';
   running.child.stdout.on('data', data => {
     log = (log + data.toString()).slice(-1024);
@@ -53,10 +62,12 @@ async function serve(running, signal) {
   throw failure('сервер 3002 не стал готов.');
 }
 
-export async function main([mode, arg, ...extra]) {
+export async function main([requestedMode, arg, ...extra]) {
+  const trace404 = requestedMode === 'serve-404';
+  const mode = trace404 ? 'serve' : requestedMode;
   const modes = new Set(['preflight','migrate','seed','retest','verify','serve','credentials','verify-restore']);
   if (!modes.has(mode) || extra.length || (mode === 'credentials' ? !arg : arg !== undefined)) {
-    throw failure('команды: preflight, migrate, seed, retest, verify, serve, credentials <алиас>, verify-restore.');
+    throw failure('команды: preflight, migrate, seed, retest, verify, serve, serve-404, credentials <алиас>, verify-restore.');
   }
   if (mode === 'credentials' && !process.stdout.isTTY) throw failure('пароли доступны только в интерактивном терминале.');
   const current = process.versions.node.split('.').map(Number);
@@ -71,6 +82,7 @@ export async function main([mode, arg, ...extra]) {
   await safeDirectory(local);
   const base = path.join(local, restore ? 'restore-data' : 'data');
   const appEnv = appEnvironment(settings, path.join(base, 'uploads'));
+  if (trace404) Object.assign(appEnv,{JM_QA_404_TRACE:'1',LOG_LEVEL:'info'});
   for (const key of Object.keys(process.env)) delete process.env[key];
   Object.assign(process.env, appEnv);
   const { Client } = await import('pg');
@@ -118,9 +130,10 @@ export async function main([mode, arg, ...extra]) {
       }
       return;
     }
-    const { rows } = await client.query(`SELECT count(*)::int AS applied FROM "_prisma_migrations"
-      WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL`);
-    if (rows[0].applied !== 30) throw failure('ожидались 30 успешно применённых миграций этапа 08.');
+    const { rows } = await client.query(`SELECT migration_name, finished_at FROM "_prisma_migrations"
+      WHERE rolled_back_at IS NULL`);
+    const expected=(await readdir(path.resolve(root,'prisma/migrations'),{withFileTypes:true})).filter(entry=>entry.isDirectory()).map(entry=>entry.name);
+    assertManualMigrationSet(expected,rows.map(row=>row.finished_at ? row.migration_name : null));
     const { createDatabase } = await import('../../lib/prisma.js');
     const { credentials, pathsFor, seed, storage, verify } = await import('./seed.mjs');
     const dbEnv = { ...appEnv };
@@ -155,7 +168,7 @@ export async function main([mode, arg, ...extra]) {
     await checkQueue(client, security(settings.key).open);
     await guard();
     active = launch(path.resolve(root, 'server.js'), [], appEnv, runtime, true);
-    const result = await serve(active, control.signal);
+    const result = await serve(active, control.signal, trace404);
     if (disconnected || (!control.signal.aborted && result.code !== 0)) throw failure('ручной сервер неожиданно завершился.');
   } finally {
     stop();

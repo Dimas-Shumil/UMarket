@@ -10,6 +10,7 @@ import { createApiRateLimiter } from './middleware/rate-limit.js';
 import { createHealthHandler } from './middleware/health.js';
 import { createCsrfProtection } from './middleware/csrf.js';
 import { createErrorHandler, notFoundHandler } from './middleware/error-handler.js';
+import {attachQa404} from './lib/financial-qa-diagnostics.js';
 import {attachYooKassaWebhook,webhookPath} from './routes/payments.routes.js';
 
 const local = (relative) => fileURLToPath(new URL(relative, import.meta.url));
@@ -29,6 +30,7 @@ export function createApp({ env, probe, logger = createLogger(env), rateLimitOpt
     customSuccessMessage: () => 'Request completed',
     customErrorMessage: () => 'Request failed',
   }));
+  attachQa404(app,env,logger);
   app.use(createSecurityMiddleware(env));
   app.use((_req, res, next) => { res.setHeader('X-Robots-Tag', 'noindex, nofollow'); next(); });
   if (admin?.readRateLimit) app.use('/api/admin', admin.readRateLimit);
@@ -66,6 +68,7 @@ export function createApp({ env, probe, logger = createLogger(env), rateLimitOpt
   app.use('/site/images', express.static(local('./site/images/'), staticOptions));
   app.use('/site/fonts', express.static(local('./site/fonts/'), staticOptions));
   app.use('/site/icons', express.static(local('./site/icons/'), staticOptions));
+  app.get('/favicon.ico', (_req, res) => res.type('image/x-icon').sendFile(local('./public/favicon.ico')));
   app.get(['/', '/index.html'], (_req, res) => res.sendFile(local('./public/index.html')));
   app.get(['/catalog', '/collections', '/exclusive', '/history', '/gifts'], (_req, res) => res.sendFile(local('./public/catalog.html')));
   app.get('/favorites', (_req, res) => res.sendFile(local('./public/favorites.html')));

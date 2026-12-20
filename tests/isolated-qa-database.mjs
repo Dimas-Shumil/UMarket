@@ -10,7 +10,7 @@ import {createDatabaseConfig} from '../config/database.js';
 export async function isolatedQaDatabase(t,{beforeMigration}={}){
  assert.equal(process.env.NODE_ENV,'test');assert.equal(process.env.JM_TEST_DB,'1');
  const env=loadEnv(),url=new URL(env.DATABASE_URL);
- if(url.pathname!=='/jewelry_market_test'||!['127.0.0.1','localhost','[::1]'].includes(url.hostname))throw new Error('QA DB: local jewelry_market_test required');
+ if(url.pathname!=='/jewelry_market_test'||!['127.0.0.1','localhost','[::1]'].includes(url.hostname)||url.hash||[...url.searchParams.keys()].some(k=>k!=='schema')||url.searchParams.getAll('schema').length>1||url.searchParams.has('schema')&&url.searchParams.get('schema')!=='public')throw new Error('QA DB: local jewelry_market_test required');
  const schema='qa866_'+randomUUID().replaceAll('-',''),sql=new pg.Client({connectionString:env.DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:10000});
  let created=false;const clients=[];await sql.connect();
  t.after(async()=>{try{for(const db of clients)await db.$disconnect();if(created){await sql.query('ROLLBACK');await sql.query('DROP SCHEMA '+schema+' CASCADE');}}finally{await sql.end();}});

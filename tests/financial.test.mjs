@@ -30,3 +30,11 @@ test('financial: normalized YooKassa QA mock payment and refund can be compared'
  const rLocal={provider:'YOOKASSA',shopId:'123',mode:'TEST',kind:'REFUND',paymentId:externalId,externalId:refundId,status:'SUCCEEDED',currency:'RUB',amountKopecks:100n};
  assert.deepEqual(compareProvider(rLocal,{...rLocal,shopId:r.shopId,paymentId:r.paymentId,externalId:r.id,status:r.status,currency:r.currency,amountKopecks:BigInt(r.amountKopecks)}),[]);
 });
+
+test('09.8: a duplicate makes absence inconclusive even on the final page',()=>{
+ const missing={...l,id:'missing',externalId:'missing'};
+ const out=compareBatch([l,missing],[l,l],{complete:true});
+ assert.equal(out.complete,false);
+ assert.deepEqual(out.issues.find(i=>i.id==='missing').codes,['PROVIDER_INCOMPLETE']);
+ assert.ok(!out.issues.some(i=>i.codes.includes('PROVIDER_NOT_FOUND')));
+});
